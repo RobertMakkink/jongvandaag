@@ -9,7 +9,7 @@ import * as rijksoverheid from "./rijksoverheid.js";
 import * as knmi from "./knmi.js";
 import { rijksSource } from "./rijksplatform.js";
 
-const RIJKS = [
+export const RIJKS = [
   // sleutel, website, naam (alleen intern zichtbaar)
   ["om", "www.om.nl", "Openbaar Ministerie"],
   ["cvte", "www.cvte.nl", "College voor Toetsen en Examens"],
@@ -36,3 +36,6 @@ export const SOURCE_LABELS = Object.fromEntries([
 ]);
 
 export const ALL_SOURCES = Object.keys(SOURCES);
+
+/** Alle websites op het Rijksoverheid-platform (voor het archief via hun sitemap). */
+export const RIJKS_HOSTS = [["rijksoverheid", "www.rijksoverheid.nl"], ...RIJKS.map(([k, h]) => [k, h])];

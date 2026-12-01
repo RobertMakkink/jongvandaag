@@ -49,7 +49,7 @@ export function quota(now = new Date()) {
   if (!launch) { launch = today; setSetting("launch_day", today); }
   const days = Math.max(0, Math.round((Date.parse(today) - Date.parse(launch)) / 86400000));
   const perDay = Math.min(config.maxPerDay, config.startPerDay + config.growthPerDay * days);
-  const made = db.prepare("SELECT COUNT(*) n FROM articles WHERE demo = 0 AND created_at >= ?").get(startOfNlDay(now)).n;
+  const made = db.prepare("SELECT COUNT(*) n FROM articles WHERE demo = 0 AND archive = 0 AND created_at >= ?").get(startOfNlDay(now)).n;
   // Verdeel wat er nog over is netjes over de rest van de dag
   const nlNow = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Amsterdam" }));
   const minutesLeft = 24 * 60 - (nlNow.getHours() * 60 + nlNow.getMinutes());
@@ -70,7 +70,7 @@ function startOfNlDay(now) {
 }
 
 // ---------- 3. Plaatsen bepalen ----------
-async function locate(item, article) {
+export async function locate(item, article) {
   const ids = new Set();
   let primary = null;
   let hint = null;
@@ -101,10 +101,11 @@ function uniqueSlug(title) {
   return slug;
 }
 
-export function saveArticle(a, { itemId = null, image = null, places = { ids: [], primary: null }, demo = false } = {}) {
-  const auto = config.publishMode === "auto";
+export function saveArticle(a, { itemId = null, image = null, places = { ids: [], primary: null }, demo = false, archive = false, newsDate = null } = {}) {
+  // Archief: direct online, met AI-melding (niet nagelezen) en de datum van het nieuws apart bewaard
+  const auto = config.publishMode === "auto" || archive;
   const now = new Date().toISOString();
-  return tx(() => {
+  const id = tx(() => {
     const r = db.prepare(`INSERT INTO articles (slug, source_item_id, title, dek, body, category, emoji, tags, is_national, image, image_alt, image_meta, image_query, status, ai_label, demo, published_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       uniqueSlug(a.title), itemId, a.title, a.dek, a.body, a.category, a.emoji || "", JSON.stringify(a.tags || []), a.is_national ? 1 : 0,
@@ -116,6 +117,8 @@ export function saveArticle(a, { itemId = null, image = null, places = { ids: []
     for (const pid of places.ids) ins.run(id, pid, pid === places.primary ? 1 : 0);
     return id;
   });
+  if (archive) db.prepare("UPDATE articles SET archive = 1, news_date = ? WHERE id = ?").run(newsDate, id);
+  return id;
 }
 
 // ---------- 4. Verwerken ----------

@@ -87,7 +87,7 @@ ${catList}
 /**
  * @returns {Promise<{ok:true, article: z.infer<typeof ArticleSchema>, usage:any} | {ok:false, reason:string, retry:boolean}>}
  */
-export async function rewrite(item) {
+export async function rewrite(item, opts = {}) {
   const c = getClient();
   const sourceBlock = [
     `Afzender: ${SOURCE_LABELS[item.source] || item.source}`,
@@ -99,18 +99,18 @@ export async function rewrite(item) {
   ].filter((l) => l !== "").join("\n");
 
   const params = {
-    model: config.model,
+    model: opts.model || config.model,
     max_tokens: 16000,
     system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
-    output_config: { effort: config.effort, format: betaZodOutputFormat(ArticleSchema) },
-    messages: [{ role: "user", content: `<bronbericht>\n${sourceBlock}\n</bronbericht>\n\nSchrijf hier een ${config.siteName}-artikel van volgens de richtlijnen.` }],
+    output_config: { effort: opts.effort || config.effort, format: betaZodOutputFormat(ArticleSchema) },
+    messages: [{ role: "user", content: `<bronbericht>\n${sourceBlock}\n</bronbericht>\n\n${opts.archive ? `Let op: dit is archiefnieuws van ${new Date(item.published_at).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" })}. Schrijf in de verleden tijd en noem de datum, zodat duidelijk is wanneer het gebeurde. ` : ""}Schrijf hier een ${config.siteName}-artikel van volgens de richtlijnen.` }],
   };
-  if (config.useFallbacks) {
+  if (config.useFallbacks && opts.fallbacks !== false) {
     params.betas = ["server-side-fallback-2026-07-01"];
     params.fallbacks = "default";
   }
   // Fast mode: tot ~2,5x sneller schrijven, tegen dubbele prijs (alleen op ondersteunde modellen, zoals claude-opus-5-5)
-  if (config.aiSpeed === "fast") params.speed = "fast";
+  if (config.aiSpeed === "fast" && !opts.model) params.speed = "fast";
 
   try {
     let res;
@@ -124,17 +124,17 @@ export async function rewrite(item) {
       } else throw e;
     }
     if (res.stop_reason === "refusal") {
-      return { ok: false, reason: `geweigerd (${res.stop_details?.category || "onbekend"})`, retry: false };
+      return { ok: false, reason: `geweigerd (${res.stop_details?.category || "onbekend"})`, retry: false, usage: res.usage };
     }
-    if (res.stop_reason === "max_tokens") return { ok: false, reason: "antwoord te lang", retry: true };
+    if (res.stop_reason === "max_tokens") return { ok: false, reason: "antwoord te lang", retry: true, usage: res.usage };
     const a = res.parsed_output;
-    if (!a) return { ok: false, reason: "geen geldig antwoord", retry: true };
-    if (a.skip) return { ok: false, reason: `overgeslagen: ${a.skip_reason}`, retry: false };
+    if (!a) return { ok: false, reason: "geen geldig antwoord", retry: true, usage: res.usage };
+    if (a.skip) return { ok: false, reason: `overgeslagen: ${a.skip_reason}`, retry: false, usage: res.usage };
     return { ok: true, article: clean(a), usage: res.usage };
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) throw new Error("Ongeldige ANTHROPIC_API_KEY");
     if (e instanceof Anthropic.PermissionDeniedError) throw new Error(`Geen toegang tot model ${config.model}: ${e.message}`);
-    if (e instanceof Anthropic.BadRequestError) return { ok: false, reason: `ongeldig verzoek: ${e.message}`, retry: false };
+    if (e instanceof Anthropic.BadRequestError) return { ok: false, reason: `ongeldig verzoek: ${e.message}`, retry: false, badRequest: true };
     if (e instanceof Anthropic.RateLimitError) return { ok: false, reason: "rate limit", retry: true, stop: true };
     if (e instanceof Anthropic.APIError) return { ok: false, reason: `API-fout ${e.status ?? ""}: ${e.message}`, retry: true };
     if (e instanceof Anthropic.APIConnectionError) return { ok: false, reason: "geen verbinding met API", retry: true, stop: true };

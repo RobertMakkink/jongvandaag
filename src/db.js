@@ -83,6 +83,12 @@ CREATE TRIGGER IF NOT EXISTS articles_au AFTER UPDATE OF title, dek, body ON art
 END;
 `);
 
+// Kolommen die later zijn toegevoegd (bestaande databases worden automatisch bijgewerkt)
+const cols = new Set(db.prepare("PRAGMA table_info(articles)").all().map((c) => c.name));
+if (!cols.has("archive")) db.exec("ALTER TABLE articles ADD COLUMN archive INTEGER NOT NULL DEFAULT 0");
+if (!cols.has("news_date")) db.exec("ALTER TABLE articles ADD COLUMN news_date TEXT");
+db.exec("CREATE INDEX IF NOT EXISTS idx_articles_news ON articles(status, archive, news_date DESC)");
+
 export function getSetting(key, dflt = null) {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
   return row ? row.value : dflt;
@@ -99,19 +105,28 @@ export function tx(fn) {
 // ---------- Artikelen lezen ----------
 const PUB = "a.status = 'published'";
 
-export function latest({ limit = 20, offset = 0, category = null, excludeIds = [] } = {}) {
+// Volgorde op nieuwsdatum: archiefartikelen staan op de datum waarop het nieuws gebeurde.
+const NEWS_ORDER = "COALESCE(a.news_date, a.published_at) DESC";
+
+/** Nieuwste artikelen. Archief standaard niet (voorpagina, ticker, RSS); wel als includeArchive. */
+export function latest({ limit = 20, offset = 0, category = null, excludeIds = [], includeArchive = false } = {}) {
   const ex = excludeIds.length ? `AND a.id NOT IN (${excludeIds.map(Number).join(",")})` : "";
+  const arch = includeArchive ? "" : "AND a.archive = 0";
   if (category) {
-    return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.category = ? ${ex} ORDER BY a.published_at DESC LIMIT ? OFFSET ?`).all(category, limit, offset);
+    return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${arch} AND a.category = ? ${ex} ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(category, limit, offset);
   }
-  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${ex} ORDER BY a.published_at DESC LIMIT ? OFFSET ?`).all(limit, offset);
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${arch} ${ex} ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(limit, offset);
+}
+
+export function archiveList({ limit = 30, offset = 0 } = {}) {
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.archive = 1 ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(limit, offset);
 }
 
 export function byPlace(placeIds, { limit = 20, offset = 0 } = {}) {
   if (!placeIds.length) return [];
   const qs = placeIds.map(() => "?").join(",");
   return db.prepare(`SELECT DISTINCT a.* FROM articles a JOIN article_places ap ON ap.article_id = a.id
-    WHERE ${PUB} AND ap.place_id IN (${qs}) ORDER BY a.published_at DESC LIMIT ? OFFSET ?`).all(...placeIds, limit, offset);
+    WHERE ${PUB} AND ap.place_id IN (${qs}) ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(...placeIds, limit, offset);
 }
 
 export function countByPlace(placeId) {
@@ -119,11 +134,11 @@ export function countByPlace(placeId) {
 }
 
 export function placeCounts() {
-  return new Map(db.prepare(`SELECT ap.place_id id, COUNT(*) n, MAX(a.published_at) last FROM article_places ap JOIN articles a ON a.id = ap.article_id WHERE ${PUB} GROUP BY ap.place_id`).all().map((r) => [r.id, r]));
+  return new Map(db.prepare(`SELECT ap.place_id id, COUNT(*) n, MAX(COALESCE(a.updated_at, a.published_at)) last FROM article_places ap JOIN articles a ON a.id = ap.article_id WHERE ${PUB} GROUP BY ap.place_id`).all().map((r) => [r.id, r]));
 }
 
 export function trending(limit = 5) {
-  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.published_at > datetime('now','-2 days') ORDER BY a.views DESC, a.published_at DESC LIMIT ?`).all(limit);
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.archive = 0 AND a.published_at > datetime('now','-2 days') ORDER BY a.views DESC, a.published_at DESC LIMIT ?`).all(limit);
 }
 
 export function articleBySlug(slug) {

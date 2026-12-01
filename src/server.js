@@ -61,6 +61,7 @@ app.get("/plaatsen", (req, res) => send(res, V.directory(), 200, 300));
 app.get("/over-ons", (req, res) => send(res, V.about(), 200, 600));
 app.get("/privacy", (req, res) => send(res, V.privacy(), 200, 600));
 app.get("/colofon", (req, res) => send(res, V.colofon(), 200, 600));
+app.get("/archief", (req, res) => send(res, V.archive(pageNum(req)), 200, 300));
 
 // Tips (door jongeren)
 const tipLimiter = new Map();
@@ -130,7 +131,7 @@ app.get("/sitemap.xml", (req, res) => {
   res.set("Cache-Control", "public, max-age=600").type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`);
 });
 app.get("/sitemap-news.xml", (req, res) => {
-  const rows = db.prepare("SELECT slug, title, published_at FROM articles WHERE status = 'published' AND published_at > datetime('now','-2 days') ORDER BY published_at DESC LIMIT 1000").all();
+  const rows = db.prepare("SELECT slug, title, published_at FROM articles WHERE status = 'published' AND archive = 0 AND published_at > datetime('now','-2 days') ORDER BY published_at DESC LIMIT 1000").all();
   const urls = rows.map((a) => `<url><loc>${config.siteUrl}/nieuws/${a.slug}</loc><news:news><news:publication><news:name>${esc(config.siteName)}</news:name><news:language>nl</news:language></news:publication><news:publication_date>${a.published_at}</news:publication_date><news:title>${esc(a.title)}</news:title></news:news></url>`);
   res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">${urls.join("")}</urlset>`);
 });
@@ -167,7 +168,7 @@ function auth(req, res, next) {
 app.use("/redactie", auth);
 
 app.get("/redactie", (req, res) => {
-  const status = ["review", "published", "rejected"].includes(req.query.status) ? req.query.status : "review";
+  const status = ["review", "published", "rejected", "archief"].includes(req.query.status) ? req.query.status : "review";
   res.type("html").send(A.list(status, pageNum(req)));
 });
 app.get("/redactie/artikel/:id", (req, res, next) => {

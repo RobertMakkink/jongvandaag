@@ -26,7 +26,12 @@ export function placeTag(p) {
   return html`<a class="place-tag" href="/${p.slug}">${icon("pin")}${p.name}</a>`;
 }
 
+export const dayOnly = (iso) => nlDate(iso).split(",")[0];
+
 export function time(a) {
+  if (a.archive && a.news_date) {
+    return html`<time datetime="${a.news_date}" class="archive-date">Archief · ${dayOnly(a.news_date)}</time>`;
+  }
   const iso = a.published_at || a.created_at;
   return html`<time datetime="${iso}" title="${nlDate(iso)}" data-ago>${timeAgo(iso)}</time>`;
 }
@@ -65,6 +70,7 @@ export function card(a, variant = "card", { eager = false } = {}) {
 
 export function aiNote(a) {
   if (!a.ai_label) return "";
+  if (a.archive) return html`<p class="ai-note">${icon("check")}Dit archiefartikel is automatisch gemaakt met behulp van AI op basis van openbare informatie, en niet door een redacteur nagelezen.</p>`;
   return html`<p class="ai-note">${icon("check")}Dit artikel is automatisch gemaakt met behulp van AI en daarna niet door een redacteur nagelezen.</p>`;
 }
 

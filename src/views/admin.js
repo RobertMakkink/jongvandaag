@@ -23,6 +23,7 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
     <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren${n ? html` <b>${n}</b>` : ""}</a>
     <a href="/redactie?status=published" class="${active === "published" ? "on" : ""}">Online</a>
     <a href="/redactie?status=rejected" class="${active === "rejected" ? "on" : ""}">Afgewezen</a>
+    <a href="/redactie?status=archief" class="${active === "archief" ? "on" : ""}">Archief</a>
     <a href="/redactie/tips" class="${active === "tips" ? "on" : ""}">Tips${tips ? html` <b>${tips}</b>` : ""}</a>
     <a href="/redactie/status" class="${active === "status" ? "on" : ""}">Status</a>
     <a href="/" target="_blank">Site ↗</a>
@@ -37,10 +38,14 @@ const sourceOf = (a) => (a.source_item_id ? db.prepare("SELECT * FROM source_ite
 
 export function list(status = "review", page = 1) {
   const per = 30;
-  const items = db.prepare(`SELECT * FROM articles WHERE status = ? ORDER BY ${status === "review" ? "created_at" : "COALESCE(published_at, created_at)"} DESC LIMIT ? OFFSET ?`).all(status, per + 1, (page - 1) * per);
-  const titles = { review: "Te keuren", published: "Online", rejected: "Afgewezen" };
+  const isArch = status === "archief";
+  const items = isArch
+    ? db.prepare("SELECT * FROM articles WHERE status = 'published' AND archive = 1 ORDER BY ai_label DESC, news_date DESC LIMIT ? OFFSET ?").all(per + 1, (page - 1) * per)
+    : db.prepare(`SELECT * FROM articles WHERE status = ? ${status === "published" ? "AND archive = 0" : ""} ORDER BY ${status === "review" ? "created_at" : "COALESCE(published_at, created_at)"} DESC LIMIT ? OFFSET ?`).all(status, per + 1, (page - 1) * per);
+  const titles = { review: "Te keuren", published: "Online", rejected: "Afgewezen", archief: "Archief" };
   const body = html`
   <h1>${titles[status] || status}</h1>
+  ${isArch ? html`<p class="adm-help">Archiefartikelen staan online met een AI-melding. Lees je er een na en klik je op <strong>Goedkeuren</strong>, dan verdwijnt de melding bij dat artikel.</p>` : ""}
   ${status === "review" ? html`<p class="adm-help">Deze lijst ververst zichzelf elke minuut. Lees elk artikel na en check de feiten met de bron (alleen jij ziet de bron). Goedgekeurd = direct online, zonder AI-label, onder verantwoordelijkheid van de redactie.</p>` : ""}
   ${items.length ? "" : html`<p class="adm-empty">Niks hier. ${status === "review" ? "Nieuwe artikelen verschijnen hier automatisch." : ""}</p>`}
   <div class="adm-list">${items.slice(0, per).map((a) => {
@@ -62,7 +67,8 @@ export function list(status = "review", page = 1) {
         ${src ? html`<p class="adm-source">Bron (alleen voor de redactie): <a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title}</a></p>` : ""}
       </div>
       <form method="post" action="/redactie/artikel/${a.id}" class="adm-actions">
-        ${status !== "published" ? html`<button class="btn" name="action" value="approve">Goedkeuren &amp; online</button>` : html`<button class="btn btn-ghost" name="action" value="unpublish">Offline halen</button>`}
+        ${isArch && a.ai_label ? html`<button class="btn" name="action" value="approve">Goedkeuren (AI-melding weg)</button>` : ""}
+        ${status !== "published" && !isArch ? html`<button class="btn" name="action" value="approve">Goedkeuren &amp; online</button>` : html`<button class="btn btn-ghost" name="action" value="unpublish">Offline halen</button>`}
         <a class="btn btn-ghost" href="/redactie/artikel/${a.id}">Bewerken</a>
         ${status !== "rejected" ? html`<button class="btn btn-danger" name="action" value="reject">Afwijzen</button>` : ""}
         ${status === "published" ? html`<a class="btn btn-ghost" href="/nieuws/${a.slug}" target="_blank">Bekijk ↗</a>` : ""}
@@ -127,6 +133,9 @@ export function status() {
   const items = db.prepare("SELECT source, status, COUNT(*) n FROM source_items GROUP BY source, status ORDER BY source").all();
   const lastErr = db.prepare("SELECT title, note, created_at FROM source_items WHERE note IS NOT NULL AND status IN ('new','skipped') ORDER BY id DESC LIMIT 12").all();
   const demo = db.prepare("SELECT COUNT(*) n FROM articles WHERE demo = 1").get().n;
+  const archQueue = db.prepare("SELECT COUNT(*) n FROM source_items WHERE status = 'archive'").get().n;
+  const archDone = db.prepare("SELECT COUNT(*) n FROM articles WHERE archive = 1").get().n;
+  const archSpent = Number(getSetting("archive_spent_usd", "0"));
   const d = db.prepare(`SELECT AVG((julianday(a.created_at) - julianday(s.published_at)) * 1440) m FROM articles a JOIN source_items s ON s.id = a.source_item_id
     WHERE a.created_at > datetime('now','-1 day') AND a.demo = 0`).get().m;
   const avgDelay = d == null ? null : Math.max(0, Math.round(d));
@@ -139,6 +148,7 @@ export function status() {
     <div class="side-box"><h2>Laatste ronde</h2><p class="adm-big">${getSetting("last_run") ? timeAgo(getSetting("last_run")) : "nog niet"}</p>
       <form method="post" action="/redactie/run"><button class="btn btn-ghost">Nu een ronde draaien</button></form></div>
   </div>
+  ${archQueue || archDone ? html`<h2>Archief</h2><p>${archDone} archiefartikelen online, ${archQueue} nog te verwerken. Uitgegeven aan AI: ongeveer $${archSpent.toFixed(2)}.</p>` : ""}
   <h2>Artikelen</h2><p>${stats.map((s) => `${s.status}: ${s.n}`).join(" · ") || "nog geen"}</p>
   ${demo ? html`<form method="post" action="/redactie/demo-weg"><p>Er staan ${demo} demo-artikelen op de site. <button class="btn btn-danger">Demo-artikelen verwijderen</button></p></form>` : ""}
   <h2>Bronberichten</h2><table class="adm-table"><tr><th>Bron</th><th>Status</th><th>Aantal</th></tr>${items.map((r) => html`<tr><td>${SOURCE_LABELS[r.source] || r.source}</td><td>${r.status}</td><td>${r.n}</td></tr>`)}</table>

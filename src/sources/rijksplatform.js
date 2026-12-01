@@ -8,10 +8,14 @@ import { stripHtml, sleep } from "../util.js";
 const parser = new XMLParser({ ignoreAttributes: true });
 const QUERY = encodeURIComponent(JSON.stringify({ filters: [{ field: "content_type", values: ["pro:newsDocument"], type: "all" }], resultSearchTerm: "", pageTitle: "Nieuws" }));
 
-async function fullText(url) {
+export async function fullText(url) {
   const res = await fetch(url, { headers: { "user-agent": config.userAgent }, signal: AbortSignal.timeout(20000) });
   if (!res.ok) return null;
-  const h = await res.text();
+  return extractText(await res.text());
+}
+
+/** Haalt de artikeltekst uit een pagina van het Rijksoverheid-platform. */
+export function extractText(h) {
   const i = h.indexOf("<main"), j = h.indexOf("</main>", i);
   if (i < 0) return null;
   let main = h.slice(i, j > i ? j : undefined).replace(/<div class="meta-data">[\s\S]*?<\/div>/, "");

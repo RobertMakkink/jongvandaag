@@ -268,6 +268,30 @@ In het redactiescherm zie je bij **Status** hoeveel minuten er gemiddeld zitten 
 
 Eerlijk is eerlijk: grote media horen veel nieuws via eigen verslaggevers of het ANP, nog vóór de politie of het OM iets publiceert. Bij nieuws dat via deze officiële bronnen naar buiten komt, kun je wel heel snel zijn.
 
+## Archief 2026 (nieuws van eerder dit jaar)
+
+Met het archief krijgen de plaatspagina's meteen inhoud. Het script haalt alle berichten op vanaf een datum die je kiest, van de politie (via de API) en van de overheidssites (via hun sitemap). Daarna herschrijft het ze met het goedkope model **Claude Haiku 5.5**. Je kunt het zo starten:
+
+```bash
+docker compose run -d --name jv-archief web npm run -s archief -- --van 2026-01-01
+```
+
+Meekijken doe je met het commando hieronder. Met **Ctrl+C** stop je alleen het meekijken; het archief loopt dan gewoon door.
+
+```bash
+docker logs -f jv-archief
+```
+
+- **Eerlijke datums:** elk archiefartikel toont "Archief · nieuws van [datum]". De publicatiedatum is gewoon de dag waarop het archief is gevuld. Er wordt dus niets teruggedateerd.
+- **AI-melding:** de archiefartikelen gaan direct online met een AI-melding, omdat niemand ze vooraf heeft nagelezen. In het redactiescherm onder **Archief** kun je ze alsnog nalezen en goedkeuren, dan verdwijnt de melding bij dat artikel.
+- **Waar het verschijnt:** op `/archief`, in de rubrieken en op de plaatspagina's. Niet op de voorpagina, niet in "Net binnen" en niet in de nieuws-sitemap.
+- **Budget:** het script stopt vanzelf bij `--budget 45` (in dollars). Voor ongeveer 4.500 artikelen met Haiku verwacht je zo'n $5 tot $15. Bij **Redactie → Status** zie je de voortgang en de kosten.
+- **Hervatten:** stopt het script of herstart de server, start het dan gewoon opnieuw. Wat al klaar is, wordt overgeslagen.
+- **Foto's:** standaard krijgen archiefartikelen een gekleurde cover. Met `--fotos` zoekt het script ook rechtenvrije foto's, maar dat duurt een stuk langer.
+- **Duur:** in totaal ongeveer 2 tot 3 uur. Het ophalen kost ongeveer 45 minuten, het schrijven de rest.
+
+Als het klaar is, ruim je de container op met `docker rm jv-archief`.
+
 ## Elke dag meer berichten
 
 | Instelling | Standaard | Betekenis |

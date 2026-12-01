@@ -5,7 +5,7 @@ import { stripHtml } from "../util.js";
 
 const API = "https://api.politie.nl/v4/nieuws";
 
-function toItem(n) {
+export function toItem(n) {
   const paragraphs = (n.alineas || [])
     .map((a) => [a.titel ? `## ${stripHtml(a.titel)}` : "", stripHtml(a.opgemaaktetekst)].filter(Boolean).join("\n"))
     .filter(Boolean);

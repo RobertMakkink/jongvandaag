@@ -93,6 +93,7 @@ ${body}
       <h2>${config.siteName}</h2>
       <ul class="foot-list">
         <li><a href="/over-ons">Over ons</a></li>
+        <li><a href="/archief">Archief 2026</a></li>
         <li><a href="/colofon">Colofon</a></li>
         <li><a href="/tip">Tip de redactie</a></li>
         <li><a href="/plaatsen">Alle plaatsen</a></li>

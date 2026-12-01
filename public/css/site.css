@@ -85,6 +85,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 14px; color: var(--muted); }
 .meta time { font-variant-numeric: tabular-nums; }
 .dotsep { margin: 0 2px; }
+.archive-date { font-weight: 700; color: var(--ink-2); }
 .demo-badge { background: #141218; color: var(--lime); font: 800 11px/1 var(--text); padding: 5px 8px; border-radius: 6px; letter-spacing: .1em; }
 
 /* ---------- Ticker ---------- */

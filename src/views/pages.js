@@ -4,7 +4,7 @@ import { html, raw, nlDate, readingTime } from "../util.js";
 import { CATEGORIES, cat } from "../categories.js";
 import { renderMarkdown, plainText } from "../markdown.js";
 import { layout, icon } from "./layout.js";
-import { card, sticker, placeTag, time, aiNote, demoBadge, nlMap, pager, sectionHead, primaryPlace, imgSrc } from "./components.js";
+import { card, sticker, placeTag, time, aiNote, demoBadge, nlMap, pager, sectionHead, primaryPlace, imgSrc, dayOnly } from "./components.js";
 import * as P from "../places.js";
 import * as DB from "../db.js";
 
@@ -29,7 +29,7 @@ export function home(page = 1) {
   const used = top.map((a) => a.id);
   const trending = DB.trending(5);
   const rails = Object.keys(CATEGORIES)
-    .map((k) => [k, DB.latest({ limit: 4, category: k, excludeIds: used })])
+    .map((k) => [k, DB.latest({ limit: 4, category: k, excludeIds: used, includeArchive: true })])
     .filter(([, list]) => list.length >= 2)
     .sort((a, b) => (b[1][0].published_at > a[1][0].published_at ? 1 : -1))
     .slice(0, 5);
@@ -120,7 +120,7 @@ export function article(a, { preview = false } = {}) {
     <div class="byline">
       <span class="byline-avatar" aria-hidden="true">${a.emoji || c.emoji}</span>
       <div><strong>Redactie ${config.siteName}</strong><br>
-      <span class="muted">${icon("clock")}${nlDate(a.published_at || a.created_at)} · ${readingTime(text)} min lezen</span></div>
+      <span class="muted">${icon("clock")}${a.archive && a.news_date ? `Archief · nieuws van ${dayOnly(a.news_date)}` : nlDate(a.published_at || a.created_at)} · ${readingTime(text)} min lezen</span></div>
       <div class="share" data-share data-title="${a.title}" data-url="${url}">
         <a class="icon-btn" href="https://wa.me/?text=${encodeURIComponent(a.title + " " + url)}" target="_blank" rel="noopener" aria-label="Deel via WhatsApp">${raw('<svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7a11.6 11.6 0 0 1-4.5-4c-.3-.5-1-1.4-1-2.6s.7-1.9.9-2.1c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.2.5.1.7-.1l.9-1.1c.2-.3.4-.2.7-.1l1.9.9c.3.1.5.2.6.3 0 .2 0 .8-.2 1.4z"/></svg>')}</a>
         <button class="icon-btn" type="button" data-copy-link aria-label="Kopieer link">${icon("link")}</button>
@@ -240,7 +240,7 @@ export function choosePlace(slug, list) {
 // ---------- Rubriek ----------
 export function category(key, page = 1) {
   const c = cat(key);
-  const items = DB.latest({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE, category: key });
+  const items = DB.latest({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE, category: key, includeArchive: true });
   const body = html`
 <section class="cat-hero" style="--c:${c.color}"><div class="wrap">
   <p class="cat-emoji" aria-hidden="true">${c.emoji}</p><h1 class="big-h">${c.long}</h1>
@@ -332,6 +332,17 @@ export function about() {
     <p>Wil je zelf schrijven, filmen of redigeren voor ${config.siteName}? Stuur ons een bericht via de tippagina en vertel wat je wil doen.</p>
   </div>`;
   return layout({ title: "Over ons", canonical: "/over-ons", body });
+}
+
+export function archive(page = 1) {
+  const items = DB.archiveList({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE });
+  const body = html`<div class="wrap">
+    <p class="kicker">Archief 2026</p>
+    <h1 class="big-h">Eerder in het nieuws</h1>
+    <p class="lead-p">Nieuws van eerder dit jaar, per plaats terug te vinden. Bij elk bericht staat de datum waarop het gebeurde.</p>
+    ${items.length ? html`<div class="rows">${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>${pager("/archief", page, items.length > PER_PAGE)}` : html`<div class="empty"><p class="empty-emoji">🗂️</p><h2>Het archief wordt nog gevuld</h2></div>`}
+  </div>`;
+  return layout({ title: page > 1 ? `Archief, pagina ${page}` : "Archief 2026", canonical: page > 1 ? `/archief?pagina=${page}` : "/archief", body });
 }
 
 export function colofon() {
