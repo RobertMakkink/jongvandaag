@@ -1,0 +1,44 @@
+# Start alles met:  docker compose up -d --build
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      - PORT=3000
+      - DATA_DIR=/app/storage
+    volumes:
+      - storage:/app/storage
+    restart: unless-stopped
+    expose:
+      - "3000"
+
+  worker:
+    build: .
+    command: ["npm", "run", "worker"]
+    env_file: .env
+    environment:
+      - DATA_DIR=/app/storage
+    volumes:
+      - storage:/app/storage
+    restart: unless-stopped
+    depends_on:
+      - web
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
+volumes:
+  storage:
+  caddy_data:
+  caddy_config:

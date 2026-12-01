@@ -1,0 +1,151 @@
+// Redactiescherm: artikelen nalezen, aanpassen, goedkeuren of afwijzen. Werkt ook op je telefoon.
+import { config } from "../config.js";
+import { html, raw, nlDate, timeAgo } from "../util.js";
+import { CATEGORIES, cat } from "../categories.js";
+import { renderMarkdown } from "../markdown.js";
+import { db, placesOf, getSetting } from "../db.js";
+import { byId } from "../places.js";
+import { SOURCE_LABELS } from "../sources/index.js";
+import { imgSrc } from "./components.js";
+import { quota } from "../pipeline.js";
+
+function shell(title, body, active = "", { refresh = 0 } = {}) {
+  const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE status = 'review'").get().n;
+  const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
+  return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${n ? `(${n}) ` : ""}${title} | Redactie ${config.siteName}</title><meta name="robots" content="noindex,nofollow">
+${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
+<link rel="stylesheet" href="/static/css/site.css"><link rel="stylesheet" href="/static/css/admin.css"></head>
+<body class="admin">
+<header class="adm-top">
+  <a class="logo" href="/redactie"><span class="logo-jong">jong</span><span class="logo-vandaag">vandaag</span><span class="logo-dot"></span><span class="adm-badge">redactie</span></a>
+  <nav class="adm-nav">
+    <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren${n ? html` <b>${n}</b>` : ""}</a>
+    <a href="/redactie?status=published" class="${active === "published" ? "on" : ""}">Online</a>
+    <a href="/redactie?status=rejected" class="${active === "rejected" ? "on" : ""}">Afgewezen</a>
+    <a href="/redactie/tips" class="${active === "tips" ? "on" : ""}">Tips${tips ? html` <b>${tips}</b>` : ""}</a>
+    <a href="/redactie/status" class="${active === "status" ? "on" : ""}">Status</a>
+    <a href="/" target="_blank">Site ↗</a>
+  </nav>
+</header>
+<main class="adm-main">${body}</main>
+<script src="/static/js/admin.js" defer></script>
+</body></html>`;
+}
+
+const sourceOf = (a) => (a.source_item_id ? db.prepare("SELECT * FROM source_items WHERE id = ?").get(a.source_item_id) : null);
+
+export function list(status = "review", page = 1) {
+  const per = 30;
+  const items = db.prepare(`SELECT * FROM articles WHERE status = ? ORDER BY ${status === "review" ? "created_at" : "COALESCE(published_at, created_at)"} DESC LIMIT ? OFFSET ?`).all(status, per + 1, (page - 1) * per);
+  const titles = { review: "Te keuren", published: "Online", rejected: "Afgewezen" };
+  const body = html`
+  <h1>${titles[status] || status}</h1>
+  ${status === "review" ? html`<p class="adm-help">Deze lijst ververst zichzelf elke minuut. Lees elk artikel na en check de feiten met de bron (alleen jij ziet de bron). Goedgekeurd = direct online, zonder AI-label, onder verantwoordelijkheid van de redactie.</p>` : ""}
+  ${items.length ? "" : html`<p class="adm-empty">Niks hier. ${status === "review" ? "Nieuwe artikelen verschijnen hier automatisch." : ""}</p>`}
+  <div class="adm-list">${items.slice(0, per).map((a) => {
+    const c = cat(a.category);
+    const src = sourceOf(a);
+    const pl = placesOf(a.id).map((r) => byId.get(r.place_id)).filter(Boolean).filter((p) => p.type !== "provincie");
+    return html`<details class="adm-item" style="--c:${c.color}">
+      <summary>
+        <img src="${imgSrc(a)}" alt="" loading="lazy">
+        <div>
+          <span class="sticker" style="--c:${c.color}">${c.label}</span>
+          <strong>${Date.now() - new Date(a.created_at).getTime() < 30 * 60_000 && status === "review" ? html`<span class="adm-fresh">VERS</span> ` : ""}${a.emoji} ${a.title}</strong>
+          <small>${timeAgo(a.created_at)}${pl.length ? ` · ${pl.map((p) => p.name).join(", ")}` : a.is_national ? " · landelijk" : ""}${src ? ` · ${SOURCE_LABELS[src.source] || src.source}` : ""}</small>
+        </div>
+      </summary>
+      <div class="adm-preview">
+        <p class="article-dek">${a.dek}</p>
+        <div class="prose">${raw(renderMarkdown(a.body))}</div>
+        ${src ? html`<p class="adm-source">Bron (alleen voor de redactie): <a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title}</a></p>` : ""}
+      </div>
+      <form method="post" action="/redactie/artikel/${a.id}" class="adm-actions">
+        ${status !== "published" ? html`<button class="btn" name="action" value="approve">Goedkeuren &amp; online</button>` : html`<button class="btn btn-ghost" name="action" value="unpublish">Offline halen</button>`}
+        <a class="btn btn-ghost" href="/redactie/artikel/${a.id}">Bewerken</a>
+        ${status !== "rejected" ? html`<button class="btn btn-danger" name="action" value="reject">Afwijzen</button>` : ""}
+        ${status === "published" ? html`<a class="btn btn-ghost" href="/nieuws/${a.slug}" target="_blank">Bekijk ↗</a>` : ""}
+      </form>
+    </details>`;
+  })}</div>
+  <nav class="pager">${page > 1 ? html`<a class="btn btn-ghost" href="/redactie?status=${status}&pagina=${page - 1}">← Vorige</a>` : raw("<span></span>")}${items.length > per ? html`<a class="btn btn-ghost" href="/redactie?status=${status}&pagina=${page + 1}">Volgende →</a>` : ""}</nav>`;
+  return shell(titles[status] || "Redactie", body, status, { refresh: status === "review" && page === 1 ? 60 : 0 });
+}
+
+export function edit(a, { saved = false } = {}) {
+  const src = sourceOf(a);
+  const pl = placesOf(a.id).map((r) => byId.get(r.place_id)).filter(Boolean);
+  const body = html`
+  <p><a href="/redactie">← Terug</a></p>
+  <h1>Artikel bewerken</h1>
+  ${saved ? html`<div class="notice notice-ok">Opgeslagen.</div>` : ""}
+  <div class="adm-edit">
+    <form method="post" action="/redactie/artikel/${a.id}" class="form">
+      <label>Kop<input name="title" value="${a.title}" maxlength="140" required></label>
+      <label>Intro<textarea name="dek" rows="2" maxlength="400">${a.dek}</textarea></label>
+      <label>Tekst <small>(lege regel = nieuwe alinea, ## = tussenkopje, - = opsomming, **vet**)</small><textarea name="body" rows="18">${a.body}</textarea></label>
+      <div class="form-2">
+        <label>Rubriek<select name="category">${Object.entries(CATEGORIES).map(([k, c]) => html`<option value="${k}"${k === a.category ? raw(" selected") : ""}>${c.long}</option>`)}</select></label>
+        <label>Emoji<input name="emoji" value="${a.emoji}" maxlength="8"></label>
+      </div>
+      <label>Plaatsen <small>(namen of slugs, met komma's, bv. "Almere, Lelystad")</small><input name="places" value="${pl.filter((p) => p.type !== "provincie").map((p) => p.name).join(", ")}"></label>
+      <label>Alt-tekst foto<input name="image_alt" value="${a.image_alt || ""}" maxlength="200"></label>
+      <label>Andere foto zoeken <small>(Engelse zoekterm, leeg = huidige houden)</small><input name="image_query" placeholder="${a.image_query || "bv. train station"}"></label>
+      <label class="check"><input type="checkbox" name="no_image" value="1"> Geen foto, gebruik de gekleurde cover</label>
+      <div class="adm-actions">
+        <button class="btn btn-ghost" name="action" value="save">Opslaan</button>
+        ${a.status !== "published" ? html`<button class="btn" name="action" value="approve">Opslaan &amp; online zetten</button>` : html`<button class="btn btn-ghost" name="action" value="unpublish">Offline halen</button>`}
+        <button class="btn btn-danger" name="action" value="reject">Afwijzen</button>
+      </div>
+    </form>
+    <aside>
+      <div class="side-box"><h2>Foto</h2><img class="adm-img" src="${imgSrc(a)}" alt=""><p class="small muted">${a.image_meta || "Eigen cover"}</p></div>
+      <div class="side-box"><h2>Status</h2><p>${a.status}${a.published_at ? ` · online sinds ${nlDate(a.published_at)}` : ""}${a.reviewed_by ? ` · door ${a.reviewed_by}` : ""}</p>
+      <p><a href="/redactie/voorbeeld/${a.id}" target="_blank">Voorbeeld op de site ↗</a></p></div>
+      ${src ? html`<div class="side-box"><h2>Bron (intern)</h2><p><a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title}</a></p><details><summary>Brontekst</summary><pre class="adm-pre">${src.text}</pre></details></div>` : ""}
+    </aside>
+  </div>`;
+  return shell("Bewerken", body);
+}
+
+export function tips() {
+  const rows = db.prepare("SELECT * FROM tips ORDER BY handled, created_at DESC LIMIT 200").all();
+  const body = html`<h1>Tips</h1>
+  ${rows.length ? "" : html`<p class="adm-empty">Nog geen tips.</p>`}
+  <div class="adm-list">${rows.map((t) => html`<div class="adm-tip${t.handled ? " done" : ""}">
+    <p class="small muted">${nlDate(t.created_at)}${t.place ? ` · ${t.place}` : ""}${t.name ? ` · ${t.name}` : ""}${t.contact ? ` · ${t.contact}` : ""}</p>
+    <p class="adm-tip-msg">${t.message}</p>
+    <form method="post" action="/redactie/tips/${t.id}">${t.handled ? html`<button class="btn btn-ghost" name="action" value="open">Terugzetten</button>` : html`<button class="btn btn-ghost" name="action" value="done">Afgehandeld</button>`}<button class="btn btn-danger" name="action" value="delete">Verwijderen</button></form>
+  </div>`)}</div>`;
+  return shell("Tips", body, "tips");
+}
+
+export function status() {
+  const q = quota();
+  const stats = db.prepare("SELECT status, COUNT(*) n FROM articles WHERE demo = 0 GROUP BY status").all();
+  const items = db.prepare("SELECT source, status, COUNT(*) n FROM source_items GROUP BY source, status ORDER BY source").all();
+  const lastErr = db.prepare("SELECT title, note, created_at FROM source_items WHERE note IS NOT NULL AND status IN ('new','skipped') ORDER BY id DESC LIMIT 12").all();
+  const demo = db.prepare("SELECT COUNT(*) n FROM articles WHERE demo = 1").get().n;
+  const d = db.prepare(`SELECT AVG((julianday(a.created_at) - julianday(s.published_at)) * 1440) m FROM articles a JOIN source_items s ON s.id = a.source_item_id
+    WHERE a.created_at > datetime('now','-1 day') AND a.demo = 0`).get().m;
+  const avgDelay = d == null ? null : Math.max(0, Math.round(d));
+  const body = html`<h1>Status</h1>
+  <div class="adm-cards">
+    <div class="side-box"><h2>Vandaag</h2><p class="adm-big">${q.made} / ${q.perDay}</p><p class="small muted">Dag ${q.day} sinds de start (${q.launch}). Elke dag ${config.growthPerDay} meer, maximaal ${config.maxPerDay}.</p></div>
+    <div class="side-box"><h2>Modus</h2><p class="adm-big">${config.publishMode === "review" ? "Redactie keurt" : "Automatisch"}</p><p class="small muted">${config.publishMode === "review" ? "Artikelen gaan pas online na goedkeuring. Geen AI-label nodig." : "Artikelen gaan direct online met AI-label."}</p></div>
+    <div class="side-box"><h2>AI</h2><p class="adm-big">${config.anthropicKey ? "Aan" : "Uit"}</p><p class="small muted">${config.model}, effort ${config.effort}${config.aiSpeed === "fast" ? ", fast mode" : ""}, ${config.concurrency} tegelijk${config.anthropicKey ? "" : ". Zet ANTHROPIC_API_KEY in .env."}</p></div>
+    <div class="side-box"><h2>Snelheid</h2><p class="adm-big">${avgDelay != null ? `${avgDelay} min` : "-"}</p><p class="small muted">Gemiddeld van bronbericht tot klaar artikel (laatste 24 uur). Snelle bronnen elke ${config.fastIntervalMin} min gecheckt.${config.ntfyUrl ? " Meldingen: aan." : " Meldingen: uit (zet NTFY_URL)."}</p></div>
+    <div class="side-box"><h2>Laatste ronde</h2><p class="adm-big">${getSetting("last_run") ? timeAgo(getSetting("last_run")) : "nog niet"}</p>
+      <form method="post" action="/redactie/run"><button class="btn btn-ghost">Nu een ronde draaien</button></form></div>
+  </div>
+  <h2>Artikelen</h2><p>${stats.map((s) => `${s.status}: ${s.n}`).join(" · ") || "nog geen"}</p>
+  ${demo ? html`<form method="post" action="/redactie/demo-weg"><p>Er staan ${demo} demo-artikelen op de site. <button class="btn btn-danger">Demo-artikelen verwijderen</button></p></form>` : ""}
+  <h2>Bronberichten</h2><table class="adm-table"><tr><th>Bron</th><th>Status</th><th>Aantal</th></tr>${items.map((r) => html`<tr><td>${SOURCE_LABELS[r.source] || r.source}</td><td>${r.status}</td><td>${r.n}</td></tr>`)}</table>
+  <h2>Laatste meldingen</h2><table class="adm-table">${lastErr.map((r) => html`<tr><td>${timeAgo(r.created_at)}</td><td>${r.title}</td><td>${r.note}</td></tr>`)}</table>`;
+  return shell("Status", body, "status");
+}
+
+export function setupNeeded() {
+  return shell("Instellen", html`<h1>Eerst een wachtwoord instellen</h1><p>Zet <code>ADMIN_PASSWORD</code> in het bestand <code>.env</code> en start de site opnieuw.</p>`);
+}

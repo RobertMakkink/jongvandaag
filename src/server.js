@@ -1,0 +1,257 @@
+// De webserver: alle pagina's, feeds, sitemap en het redactiescherm.
+import express from "express";
+import crypto from "node:crypto";
+import path from "node:path";
+import { config, ROOT } from "./config.js";
+import * as DB from "./db.js";
+import { db, setSetting } from "./db.js";
+import * as V from "./views/pages.js";
+import * as A from "./views/admin.js";
+import * as P from "./places.js";
+import { CATEGORIES } from "./categories.js";
+import { coverSvg, findPhoto } from "./images.js";
+import { esc } from "./util.js";
+import { onPublished } from "./notify.js";
+import { imgSrc } from "./views/components.js";
+
+const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+app.use(express.urlencoded({ extended: false, limit: "200kb" }));
+
+// Beveiligingsheaders
+app.use((req, res, next) => {
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+  });
+  next();
+});
+
+const STATIC_OPTS = { maxAge: "7d", immutable: false };
+app.use("/static", express.static(path.join(ROOT, "public"), STATIC_OPTS));
+app.use("/media", express.static(config.mediaDir, { maxAge: "30d", immutable: true }));
+
+const send = (res, page, status = 200, maxAge = 60) => {
+  res.status(status).set("Cache-Control", `public, max-age=${maxAge}`).type("html").send(page);
+};
+const pageNum = (req) => Math.max(1, Math.min(500, parseInt(req.query.pagina, 10) || 1));
+const isBot = (ua = "") => /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|curl|wget|python|headless/i.test(ua);
+
+// ---------- Publiek ----------
+app.get("/", (req, res) => send(res, V.home(pageNum(req))));
+
+app.get("/nieuws/:slug", (req, res, next) => {
+  const a = DB.articleBySlug(req.params.slug);
+  if (!a || a.status !== "published") return next();
+  if (!isBot(req.get("user-agent"))) DB.addView(a.id);
+  send(res, V.article(a));
+});
+
+app.get("/rubriek/:key", (req, res, next) => {
+  if (!CATEGORIES[req.params.key]) return next();
+  send(res, V.category(req.params.key, pageNum(req)));
+});
+
+app.get("/zoeken", (req, res) => send(res, V.searchPage(req.query.q), 200, 30));
+app.get("/plaatsen", (req, res) => send(res, V.directory(), 200, 300));
+app.get("/over-ons", (req, res) => send(res, V.about(), 200, 600));
+app.get("/privacy", (req, res) => send(res, V.privacy(), 200, 600));
+
+// Tips (door jongeren)
+const tipLimiter = new Map();
+app.get("/tip", (req, res) => send(res, V.tipPage({ values: { place: req.query.plaats || "", over: req.query.over || "" } }), 200, 0));
+app.post("/tip", (req, res) => {
+  const b = req.body || {};
+  const values = { message: b.message, place: b.place, name: b.name, contact: b.contact, over: b.over };
+  const tooFast = Date.now() - Number(b.t || 0) < 3000;
+  if (b.website || tooFast) return send(res, V.tipPage({ sent: true }), 200, 0); // stilletjes negeren (spam)
+  const ip = req.ip || "x";
+  const hits = (tipLimiter.get(ip) || []).filter((t) => Date.now() - t < 3600_000);
+  if (hits.length >= 5) return send(res, V.tipPage({ error: "Je hebt al een paar tips gestuurd. Probeer het later nog eens.", values }), 429, 0);
+  const message = String(b.message || "").trim();
+  if (message.length < 10) return send(res, V.tipPage({ error: "Vertel iets meer, minimaal een zin.", values }), 400, 0);
+  hits.push(Date.now());
+  tipLimiter.set(ip, hits);
+  const over = b.over ? `\n\n(Over artikel: ${config.siteUrl}/nieuws/${String(b.over).slice(0, 120)})` : "";
+  db.prepare("INSERT INTO tips (name, contact, place, message) VALUES (?,?,?,?)").run(
+    String(b.name || "").slice(0, 80), String(b.contact || "").slice(0, 120), String(b.place || "").slice(0, 120), message.slice(0, 4000) + over,
+  );
+  send(res, V.tipPage({ sent: true }), 200, 0);
+});
+
+// Cover-afbeelding als er geen foto is
+app.get("/cover/:id.svg", (req, res) => {
+  const a = DB.articleById(Number(req.params.id));
+  if (!a) return res.status(404).end();
+  res.set("Cache-Control", "public, max-age=86400").type("image/svg+xml").send(coverSvg(a));
+});
+
+// Gegevens voor de plaatsenzoeker en "jouw plek"
+const placeIndexJson = JSON.stringify(P.searchIndex());
+app.get("/api/places.json", (req, res) => res.set("Cache-Control", "public, max-age=86400").type("json").send(placeIndexJson));
+app.get("/api/plek/:slug.json", (req, res) => {
+  const r = P.resolveSlug(req.params.slug);
+  if (!r?.place) return res.status(404).json({ error: "onbekend" });
+  const p = r.place;
+  const items = DB.byPlace([p.id], { limit: 4 });
+  res.set("Cache-Control", "public, max-age=60").json({
+    name: p.name, slug: p.slug,
+    items: items.map((a) => ({ title: a.title, url: `/nieuws/${a.slug}`, img: imgSrc(a), emoji: a.emoji, date: a.published_at, category: a.category })),
+  });
+});
+
+// RSS
+function rss(title, link, items) {
+  const it = items.map((a) => `<item><title>${esc(a.title)}</title><link>${config.siteUrl}/nieuws/${a.slug}</link><guid isPermaLink="true">${config.siteUrl}/nieuws/${a.slug}</guid><pubDate>${new Date(a.published_at).toUTCString()}</pubDate><category>${esc(CATEGORIES[a.category]?.long || a.category)}</category><description>${esc(a.dek)}</description>${a.image ? `<enclosure url="${config.siteUrl}/media/${a.image}" type="image/jpeg" length="0"/>` : ""}</item>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>${esc(title)}</title><link>${link}</link><description>${esc(config.tagline)}</description><language>nl-nl</language>${it}</channel></rss>`;
+}
+app.get("/feed.xml", (req, res) => res.set("Cache-Control", "public, max-age=300").type("application/rss+xml").send(rss(config.siteName, config.siteUrl, DB.latest({ limit: 50 }))));
+app.get("/:slug/feed.xml", (req, res, next) => {
+  const p = P.bySlug.get(req.params.slug);
+  if (!p) return next();
+  res.set("Cache-Control", "public, max-age=300").type("application/rss+xml").send(rss(`${config.siteName}: ${p.name}`, `${config.siteUrl}/${p.slug}`, DB.byPlace([p.id], { limit: 50 })));
+});
+
+// SEO
+app.get("/robots.txt", (req, res) => res.type("text").send(`User-agent: *\nAllow: /\nDisallow: /redactie\nDisallow: /zoeken\nDisallow: /api/\n\nSitemap: ${config.siteUrl}/sitemap.xml\n`));
+app.get("/sitemap.xml", (req, res) => {
+  const counts = DB.placeCounts();
+  const urls = [`<url><loc>${config.siteUrl}/</loc><changefreq>always</changefreq></url>`, `<url><loc>${config.siteUrl}/plaatsen</loc></url>`];
+  for (const k of Object.keys(CATEGORIES)) urls.push(`<url><loc>${config.siteUrl}/rubriek/${k}</loc></url>`);
+  for (const [id, c] of counts) { const p = P.byId.get(id); if (p) urls.push(`<url><loc>${config.siteUrl}/${p.slug}</loc><lastmod>${c.last}</lastmod></url>`); }
+  for (const a of db.prepare("SELECT slug, COALESCE(updated_at, published_at) m FROM articles WHERE status = 'published' ORDER BY published_at DESC LIMIT 40000").all()) {
+    urls.push(`<url><loc>${config.siteUrl}/nieuws/${a.slug}</loc><lastmod>${a.m}</lastmod></url>`);
+  }
+  res.set("Cache-Control", "public, max-age=600").type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`);
+});
+app.get("/sitemap-news.xml", (req, res) => {
+  const rows = db.prepare("SELECT slug, title, published_at FROM articles WHERE status = 'published' AND published_at > datetime('now','-2 days') ORDER BY published_at DESC LIMIT 1000").all();
+  const urls = rows.map((a) => `<url><loc>${config.siteUrl}/nieuws/${a.slug}</loc><news:news><news:publication><news:name>${esc(config.siteName)}</news:name><news:language>nl</news:language></news:publication><news:publication_date>${a.published_at}</news:publication_date><news:title>${esc(a.title)}</news:title></news:news></url>`);
+  res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">${urls.join("")}</urlset>`);
+});
+app.get("/manifest.webmanifest", (req, res) => res.type("application/manifest+json").send(JSON.stringify({
+  name: config.siteName, short_name: config.siteName, start_url: "/", display: "standalone", background_color: "#F7F4EE", theme_color: "#FF4F1F",
+  icons: [{ src: "/static/img/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/static/img/icon-512.png", sizes: "512x512", type: "image/png" }],
+})));
+app.get("/healthz", (req, res) => res.type("text").send("ok"));
+if (config.indexNowKey) app.get(`/${config.indexNowKey}.txt`, (req, res) => res.type("text").send(config.indexNowKey));
+
+// ---------- Redactie (wachtwoord) ----------
+function safeEq(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+function auth(req, res, next) {
+  if (!config.adminPassword) return res.status(503).type("html").send(A.setupNeeded());
+  const [type, val] = String(req.get("authorization") || "").split(" ");
+  if (type === "Basic" && val) {
+    const [u, ...rest] = Buffer.from(val, "base64").toString().split(":");
+    if (safeEq(u, config.adminUser) && safeEq(rest.join(":"), config.adminPassword)) {
+      // Formulieren alleen vanaf onze eigen site accepteren
+      if (req.method === "POST") {
+        const origin = req.get("origin") || req.get("referer") || "";
+        try { if (origin && new URL(origin).host !== req.get("host")) return res.status(403).send("Ongeldige herkomst"); } catch { return res.status(403).send("Ongeldige herkomst"); }
+      }
+      req.editor = u;
+      res.set("Cache-Control", "no-store");
+      return next();
+    }
+  }
+  res.set("WWW-Authenticate", 'Basic realm="Redactie", charset="UTF-8"').status(401).send("Inloggen vereist");
+}
+app.use("/redactie", auth);
+
+app.get("/redactie", (req, res) => {
+  const status = ["review", "published", "rejected"].includes(req.query.status) ? req.query.status : "review";
+  res.type("html").send(A.list(status, pageNum(req)));
+});
+app.get("/redactie/artikel/:id", (req, res, next) => {
+  const a = DB.articleById(Number(req.params.id));
+  if (!a) return next();
+  res.type("html").send(A.edit(a, { saved: req.query.ok === "1" }));
+});
+app.get("/redactie/voorbeeld/:id", (req, res, next) => {
+  const a = DB.articleById(Number(req.params.id));
+  if (!a) return next();
+  res.type("html").send(V.article(a, { preview: a.status !== "published" }));
+});
+
+app.post("/redactie/artikel/:id", async (req, res, next) => {
+  const a = DB.articleById(Number(req.params.id));
+  if (!a) return next();
+  const b = req.body || {};
+  const now = new Date().toISOString();
+  if (b.title !== undefined) {
+    // Bewerkformulier
+    const category = CATEGORIES[b.category] ? b.category : a.category;
+    db.prepare("UPDATE articles SET title = ?, dek = ?, body = ?, category = ?, emoji = ?, image_alt = ?, updated_at = ? WHERE id = ?")
+      .run(String(b.title).trim(), String(b.dek || "").trim(), String(b.body || "").replace(/\r/g, "").trim(), category, String(b.emoji || "").trim(), String(b.image_alt || "").trim(), now, a.id);
+    // Plaatsen
+    const names = String(b.places || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const ids = new Set();
+    let primary = null;
+    for (const n of names) {
+      const p = P.bySlug.get(n) || P.resolveName(n);
+      if (p) { primary ||= p.id; for (const id of P.expand(p.id)) ids.add(id); }
+    }
+    DB.tx(() => {
+      db.prepare("DELETE FROM article_places WHERE article_id = ?").run(a.id);
+      const ins = db.prepare("INSERT OR IGNORE INTO article_places (article_id, place_id, primary_place) VALUES (?,?,?)");
+      for (const id of ids) ins.run(a.id, id, id === P.expand(primary)[0] ? 1 : 0);
+    });
+    if (b.no_image) db.prepare("UPDATE articles SET image = NULL, image_meta = NULL WHERE id = ?").run(a.id);
+    else if (String(b.image_query || "").trim()) {
+      const photo = await findPhoto(String(b.image_query).trim()).catch(() => null);
+      if (photo) db.prepare("UPDATE articles SET image = ?, image_meta = ?, image_query = ? WHERE id = ?").run(photo.file, photo.meta, String(b.image_query).trim(), a.id);
+    }
+  }
+  if (b.action === "approve") {
+    db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, ?), reviewed_by = ?, updated_at = ? WHERE id = ?").run(now, req.editor, now, a.id);
+    const fresh = DB.articleById(a.id);
+    onPublished(fresh, DB.placesOf(a.id).map((r) => P.byId.get(r.place_id)?.slug).filter(Boolean));
+  } else if (b.action === "reject") {
+    db.prepare("UPDATE articles SET status = 'rejected', reviewed_by = ?, updated_at = ? WHERE id = ?").run(req.editor, now, a.id);
+  } else if (b.action === "unpublish") {
+    db.prepare("UPDATE articles SET status = 'review', updated_at = ? WHERE id = ?").run(now, a.id);
+  }
+  if (b.action === "save") return res.redirect(303, `/redactie/artikel/${a.id}?ok=1`);
+  const back = req.get("referer") && /\/redactie(\?|$)/.test(req.get("referer")) ? req.get("referer") : "/redactie";
+  res.redirect(303, back);
+});
+
+app.get("/redactie/tips", (req, res) => res.type("html").send(A.tips()));
+app.post("/redactie/tips/:id", (req, res) => {
+  const id = Number(req.params.id), act = req.body?.action;
+  if (act === "delete") db.prepare("DELETE FROM tips WHERE id = ?").run(id);
+  else db.prepare("UPDATE tips SET handled = ? WHERE id = ?").run(act === "done" ? 1 : 0, id);
+  res.redirect(303, "/redactie/tips");
+});
+app.get("/redactie/status", (req, res) => res.type("html").send(A.status()));
+app.post("/redactie/run", (req, res) => { setSetting("run_now", "1"); res.redirect(303, "/redactie/status"); });
+app.post("/redactie/demo-weg", (req, res) => { db.prepare("DELETE FROM articles WHERE demo = 1").run(); res.redirect(303, "/redactie/status"); });
+
+// ---------- Plaatspagina's: /almere, /flevoland, /lelystad ... (als laatste) ----------
+app.get("/:slug", (req, res, next) => {
+  const slug = String(req.params.slug).toLowerCase();
+  const r = P.resolveSlug(slug);
+  if (!r) return next();
+  if (r.redirect) return res.redirect(301, `/${r.redirect}`);
+  if (r.choose) return send(res, V.choosePlace(slug, r.choose), 200, 3600);
+  send(res, V.place(r.place, pageNum(req)), 200, 120);
+});
+
+app.use((req, res) => send(res, V.notFound(), 404, 60));
+app.use((err, req, res, _next) => {
+  console.error(err);
+  res.status(500).type("text").send("Er ging iets mis. Probeer het zo nog eens.");
+});
+
+app.listen(config.port, () => {
+  console.log(`${config.siteName} draait op http://localhost:${config.port}  (modus: ${config.publishMode})`);
+  if (!config.adminPassword) console.log("Let op: ADMIN_PASSWORD is niet ingesteld, het redactiescherm is uitgeschakeld.");
+});
+

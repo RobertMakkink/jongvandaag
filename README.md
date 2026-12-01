@@ -1,0 +1,239 @@
+# JongVandaag
+
+Nieuwssite door en voor jongeren, met een eigen pagina voor **elke provincie, gemeente en woonplaats** in Nederland (12 provincies, 342 gemeenten en 2.503 woonplaatsen), bijvoorbeeld `/flevoland`, `/almere` en `/lelystad`.
+
+Een achtergrondproces haalt nieuw nieuws op uit 17 open bronnen, de snelste elke 2 minuten. Claude (AI van Anthropic) herschrijft dat volledig in de stijl van jongeren. Het systeem koppelt elk artikel aan de juiste plaatsen, zoekt er een rechtenvrije foto bij en zet het klaar voor de redactie. Elke dag komen er meer artikelen bij, tot het maximum dat je instelt.
+
+---
+
+## Wat zit erin
+
+| Onderdeel | Wat het doet |
+|---|---|
+| **Voorpagina** | Een groot hoofdverhaal, een "Net binnen"-lijst, een lopende nieuwsbalk, een klikbare kaart van Nederland, "Wordt nu veel gelezen" en blokken per rubriek |
+| **Plaatspagina's** | Een pagina voor elke provincie, gemeente en woonplaats, met een kaartje, plaatsen in de buurt, een RSS-feed en een knop "Maak dit mijn plek" |
+| **Artikelen** | Delen via WhatsApp, "Meer uit [plaats]", gerelateerd nieuws en een tipblok |
+| **Rubrieken** | 112, Binnenland, Politiek, Geld & werk, Wonen, School, Gezondheid, OV & verkeer, Klimaat, Tech, Sport en Cultuur |
+| **Tip de redactie** | Een formulier waarmee jongeren zelf nieuws kunnen insturen ("door jongeren") |
+| **Redactiescherm** `/redactie` | Artikelen nalezen, aanpassen en goedkeuren, ook op je telefoon. Hier zie je ook de tips en de status van de site |
+| **SEO** | Een sitemap, een Google News-sitemap, gestructureerde data voor nieuwsartikelen, RSS en nette URL's. Lege plaatspagina's krijgen `noindex` |
+| **Privacy** | Geen cookies en geen trackers. Lettertypes en foto's komen van je eigen server |
+| **Licht/donker** | Volgt de instelling van de telefoon, met een knop om te wisselen |
+
+## Bronnen (en waarom alleen deze)
+
+Alle 17 bronnen vallen onder CC0. Bij CC0 hoef je geen bron te vermelden. Lezers zien de bron dus niet, alleen de redactie ziet hem in het redactiescherm om feiten na te kijken.
+
+| Sleutel | Bron | Waar gaat het over |
+|---|---|---|
+| `politie` | Politie (api.politie.nl) | 112, misdaad, getuigenoproepen, met locatie |
+| `om` | Openbaar Ministerie | Strafzaken, eisen, uitspraken, vaak lokaal |
+| `knmi` | KNMI | Weerwaarschuwingen: code geel, oranje en rood |
+| `rijksoverheid` | Rijksoverheid | Kabinet, nieuwe regels, burgemeesters |
+| `cvte` | College voor Toetsen en Examens | Eindexamens |
+| `onderwijsinspectie` | Inspectie van het Onderwijs | Scholen |
+| `arbeidsinspectie` | Nederlandse Arbeidsinspectie | Werk, bijbanen, uitbuiting |
+| `ilt` | Inspectie Leefomgeving en Transport | Verkeer, e-steps, scooters, milieu |
+| `rdi` | Rijksinspectie Digitale Infrastructuur | Online, telecom, 5G |
+| `nvwa` | NVWA | Voedsel, terugroepacties, dieren |
+| `igj` | Inspectie Gezondheidszorg en Jeugd | Zorg, jeugdzorg |
+| `zorginstituut` | Zorginstituut Nederland | Zorgverzekering en basispakket |
+| `nctv` | NCTV | Terrorisme en dreigingsniveau |
+| `sodm` | Staatstoezicht op de Mijnen | Gaswinning en aardbevingen in Groningen |
+| `dji` | Dienst Justitiële Inrichtingen | Gevangenissen |
+| `inspectie-jenv` | Inspectie Justitie en Veiligheid | Politie, justitie |
+| `koninklijkhuis` | Koninklijk Huis | De koninklijke familie |
+
+Samen leveren de bronnen ongeveer 40 tot 60 berichten per dag op. De meeste komen van de politie, het OM en de Rijksoverheid. Een deel ervan laat de AI weg omdat het te dun is.
+
+Artikelen van NOS, AD, De Telegraaf en andere media worden **niet** overgenomen. Daar zit auteursrecht op, ook als je ze herschrijft.
+
+Wil je een bron toevoegen? Staat de site op hetzelfde platform als rijksoverheid.nl en staat er "CC0" op de pagina `/copyright`, dan is het één regel in `src/sources/index.js`. Voor andere bronnen maak je een bestand naar het voorbeeld van `politie.js`. Gebruik alleen bronnen met een open licentie.
+
+Bijvoorbeeld het RIVM, DUO en de Kansspelautoriteit zitten er bewust niet in: die behouden hun auteursrecht.
+
+## Redactie en de AI-regels
+
+Sinds 2 augustus 2026 moet AI-tekst over nieuws volgens de Europese AI-verordening (artikel 50) herkenbaar zijn als AI. Dat hoeft niet als een mens het artikel nakijkt en de redactie er verantwoordelijk voor is.
+
+- **`PUBLISH_MODE=review`** (standaard): elk artikel wacht in `/redactie` tot iemand het goedkeurt. Goedgekeurde artikelen krijgen **geen** AI-label en verschijnen onder "Redactie JongVandaag".
+- **`PUBLISH_MODE=auto`**: artikelen gaan direct online, met een korte AI-melding onderaan.
+
+Tip: laat een paar jongeren als redacteur meedraaien. Ze krijgen dezelfde login, lezen mee, passen koppen aan en keuren goed. Dat is ook echt "door jongeren".
+
+---
+
+## Installeren op je eigen server
+
+Je hebt nodig:
+
+- een Linux-server (VPS) met minimaal 1 GB geheugen
+- Docker
+- je domeinnaam
+
+### 1. DNS
+
+Laat bij je domeinprovider `jongvandaag.nl` en `www.jongvandaag.nl` met een A-record naar het IP-adres van je server wijzen.
+
+### 2. Docker installeren (eenmalig)
+
+```bash
+curl -fsSL https://get.docker.com | sh
+```
+
+### 3. Bestanden op de server zetten en instellen
+
+Zet de map `jongvandaag` op de server, bijvoorbeeld met `scp` of via GitHub. Ga daarna in die map staan:
+
+```bash
+cd jongvandaag
+cp .env.example .env
+nano .env
+```
+
+Vul in `.env` minimaal deze waarden in:
+
+- `ADMIN_PASSWORD`: een lang wachtwoord
+- `ANTHROPIC_API_KEY`: aan te maken op console.anthropic.com
+- `PEXELS_API_KEY` en/of `PIXABAY_API_KEY`: gratis, voor de foto's
+
+### 4. Starten
+
+```bash
+docker compose up -d --build
+```
+
+Caddy vraagt automatisch een HTTPS-certificaat aan. Na een minuut staat de site op https://jongvandaag.nl.
+
+### 5. Controleren
+
+```bash
+docker compose run --rm web npm run check
+```
+
+Daarna log je in op **https://jongvandaag.nl/redactie** met `ADMIN_USER` en `ADMIN_PASSWORD`.
+
+### Handige commando's
+
+Logboek van de nieuwsmachine bekijken:
+
+```bash
+docker compose logs -f worker
+```
+
+Alles herstarten, bijvoorbeeld na een wijziging in `.env`:
+
+```bash
+docker compose restart
+```
+
+Updaten nadat je nieuwe bestanden hebt neergezet:
+
+```bash
+docker compose up -d --build
+```
+
+Back-up maken van de database en de foto's:
+
+```bash
+docker run --rm -v jongvandaag_storage:/data -v $PWD:/backup alpine tar czf /backup/backup-$(date +%F).tgz -C /data .
+```
+
+## Lokaal uitproberen zonder server
+
+Hiervoor heb je Node.js 22.13 of nieuwer nodig.
+
+```bash
+npm install
+```
+
+Zet eerst een paar voorbeeldartikelen klaar. Ze zijn verzonnen en hebben een DEMO-label:
+
+```bash
+npm run demo
+```
+
+Start de website:
+
+```bash
+ADMIN_PASSWORD=test1234567890 npm start
+```
+
+Open daarna http://localhost:3000. Wil je ook de nieuwsmachine starten, doe dat in een tweede terminal:
+
+```bash
+npm run worker
+```
+
+De demo-artikelen haal je weg via **Redactie → Status → Demo-artikelen verwijderen**.
+
+## Als eerste zijn
+
+Zo komt nieuws zo snel mogelijk op de site:
+
+| Wat | Instelling | Effect |
+|---|---|---|
+| Snelle bronnen vaak checken | `FAST_INTERVAL_MIN=2` | Politie, OM, KNMI en Rijksoverheid worden elke 2 minuten gecheckt |
+| Vers nieuws voorrang | `BREAKING_MINUTES=90` | Berichten van minder dan 90 minuten oud worden meteen geschreven, de rest wordt over de dag verspreid |
+| Meerdere tegelijk | `AI_CONCURRENCY=3` | Drie artikelen tegelijk schrijven |
+| Snellere AI | `AI_SPEED=fast` | Tot 2,5× sneller, maar 2× zo duur. `AI_EFFORT=low` helpt ook |
+| **Melding op je telefoon** | `NTFY_URL=…` | Je krijgt meteen een melding met een knop naar "goedkeuren". In de redactiestand is wachten op goedkeuring de grootste vertraging, dus dit levert het meeste op |
+| Zoekmachines inseinen | `INDEXNOW_KEY=…` | Bing, Yandex en andere zoekmachines krijgen direct een seintje als er een artikel online komt |
+| Google | – | Meld in Google Search Console de sitemaps `/sitemap.xml` en `/sitemap-news.xml` aan, en schrijf je in bij Google Nieuws (Publisher Center) |
+
+Melding op je telefoon instellen:
+
+1. Installeer de gratis app **ntfy** (iPhone of Android).
+2. Verzin een lange, geheime naam, bijvoorbeeld `jongvandaag-x7k2p9q4`, en abonneer je daarop in de app.
+3. Zet in `.env`: `NTFY_URL=https://ntfy.sh/jongvandaag-x7k2p9q4`
+4. Herstart: `docker compose restart`
+
+In het redactiescherm zie je bij **Status** hoeveel minuten er gemiddeld zitten tussen het bronbericht en het klaar artikel.
+
+Eerlijk is eerlijk: grote media horen veel nieuws via eigen verslaggevers of het ANP, nog vóór de politie of het OM iets publiceert. Bij nieuws dat via deze officiële bronnen naar buiten komt, kun je wel heel snel zijn.
+
+## Elke dag meer berichten
+
+| Instelling | Standaard | Betekenis |
+|---|---|---|
+| `START_PER_DAY` | 20 | Aantal artikelen op dag 1 |
+| `GROWTH_PER_DAY` | 5 | Elke dag komen er zoveel bij |
+| `MAX_PER_DAY` | 300 | Hoger gaat het niet |
+
+Met deze standaard maakt de site op dag 10 65 artikelen en op dag 30 165. Het systeem spreidt ze over de dag.
+
+Het aantal artikelen kan nooit hoger zijn dan wat de bronnen aanleveren: ongeveer 40 tot 60 per dag. Wil je alles meteen plaatsen, zet `START_PER_DAY` dan hoger dan dat, bijvoorbeeld op 100.
+
+## Kosten
+
+| Onderdeel | Kosten |
+|---|---|
+| Server | Een kleine VPS kost ongeveer €5 tot €10 per maand |
+| Claude, `claude-opus-5-5` (standaard, beste kwaliteit) | Ongeveer $0,04 tot $0,06 per artikel, dus bij 100 artikelen per dag ongeveer $5 per dag |
+| Claude, `claude-sonnet-5-5` | Ongeveer de helft |
+| Claude, `claude-haiku-5-5` | Ongeveer $0,002 per artikel, wel wat minder goed geschreven |
+| Pexels en Pixabay | Gratis |
+
+Je kiest het model met `AI_MODEL` in `.env`. Zet in de Anthropic Console een maandlimiet, dan weet je zeker dat je niet meer uitgeeft dan je wilt.
+
+## Plaatsenlijst bijwerken
+
+Gemeenten worden soms samengevoegd. De lijst komt uit de open PDOK Locatieserver en CBS-gegevens (CC0). Je werkt hem bij met:
+
+```bash
+npm run build:places
+```
+
+## Mappen
+
+```
+src/server.js        website en redactiescherm
+src/worker.js        nieuwsmachine (draait continu)
+src/pipeline.js      ophalen → herschrijven → plaatsen → foto → opslaan
+src/writer.js        de AI-schrijfinstructies (hier pas je de toon aan)
+src/sources/         nieuwsbronnen
+src/places.js        provincies, gemeenten, woonplaatsen en plaatsherkenning
+src/views/           alle pagina's (HTML)
+public/              stijl, scripts, lettertypes, iconen
+data/                plaatsen en kaart van Nederland
+```

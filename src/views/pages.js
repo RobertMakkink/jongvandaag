@@ -1,0 +1,364 @@
+// Alle publieke pagina's.
+import { config } from "../config.js";
+import { html, raw, nlDate, readingTime } from "../util.js";
+import { CATEGORIES, cat } from "../categories.js";
+import { renderMarkdown, plainText } from "../markdown.js";
+import { layout, icon } from "./layout.js";
+import { card, sticker, placeTag, time, aiNote, demoBadge, nlMap, pager, sectionHead, primaryPlace, imgSrc } from "./components.js";
+import * as P from "../places.js";
+import * as DB from "../db.js";
+
+const PER_PAGE = 20;
+const POPULAR = ["amsterdam", "rotterdam", "den-haag", "utrecht", "eindhoven", "groningen", "tilburg", "almere", "breda", "nijmegen", "zwolle", "leeuwarden", "maastricht", "lelystad", "enschede", "arnhem"];
+
+// ---------- Voorpagina ----------
+export function home(page = 1) {
+  const counts = DB.placeCounts();
+  if (page > 1) {
+    const items = DB.latest({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE });
+    return layout({
+      title: `Nieuws, pagina ${page}`, canonical: `/?pagina=${page}`,
+      body: html`<div class="wrap">${sectionHead("Al het nieuws")}<div class="rows">${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>${pager("/", page, items.length > PER_PAGE)}</div>`,
+    });
+  }
+  const top = DB.latest({ limit: 9 });
+  const lead = top[0];
+  const side = top.slice(1, 9);
+  const used = top.map((a) => a.id);
+  const trending = DB.trending(5);
+  const rails = Object.keys(CATEGORIES)
+    .map((k) => [k, DB.latest({ limit: 4, category: k, excludeIds: used })])
+    .filter(([, list]) => list.length >= 2)
+    .sort((a, b) => (b[1][0].published_at > a[1][0].published_at ? 1 : -1))
+    .slice(0, 5);
+  const more = DB.latest({ limit: 12, offset: 9 });
+
+  const body = !lead
+    ? emptyHome()
+    : html`
+<section class="wrap hero">
+  <div class="hero-lead">${card(lead, "lead", { eager: true })}</div>
+  <aside class="hero-side" aria-label="Net binnen">
+    <h2 class="side-title"><span class="pulse"></span>Net binnen</h2>
+    <ol class="minis">${side.map((a) => card(a, "mini"))}</ol>
+  </aside>
+</section>
+
+<section class="wrap myplace" data-myplace hidden aria-live="polite"></section>
+
+<section class="band band-map">
+  <div class="wrap map-grid">
+    <div class="map-copy">
+      <p class="kicker">Jouw plek</p>
+      <h2 class="big-h">Wat gebeurt er bij <span class="hl">jou</span> in de buurt?</h2>
+      <p>Elke provincie, gemeente en woonplaats heeft een eigen pagina. Klik op de kaart of zoek je dorp of stad.</p>
+      <form class="placeform" action="/zoeken" method="get" role="search">
+        <label class="visually-hidden" for="place-q">Zoek je woonplaats</label>
+        <input id="place-q" name="q" type="search" placeholder="Bijv. Lelystad, Urk of Zwolle" autocomplete="off" data-place-search>
+        <button class="btn" type="submit">Ga</button>
+        <div class="suggest" data-suggest hidden></div>
+      </form>
+      <div class="chips">${POPULAR.map((s) => P.bySlug.get(s)).filter(Boolean).map((p) => html`<a class="chip" href="/${p.slug}">${p.name}</a>`)}</div>
+    </div>
+    <div class="map-wrap">${nlMap({ counts })}</div>
+  </div>
+</section>
+
+${trending.length >= 3 ? html`<section class="wrap">
+  ${sectionHead("Wordt nu veel gelezen", { kicker: "🔥" })}
+  <ol class="trending">${trending.map((a, i) => html`<li><span class="trend-n">${i + 1}</span><div><a href="/nieuws/${a.slug}">${a.title}</a><div class="meta">${sticker(a.category)}${time(a)}</div></div></li>`)}</ol>
+</section>` : ""}
+
+${rails.map(([k, list]) => html`<section class="wrap rail">
+  ${sectionHead(cat(k).long, { href: `/rubriek/${k}`, color: cat(k).color, kicker: cat(k).emoji })}
+  <div class="grid grid-4">${list.map((a) => card(a))}</div>
+</section>`)}
+
+${more.length ? html`<section class="wrap">
+  ${sectionHead("Meer nieuws")}
+  <div class="rows">${more.map((a) => card(a, "row"))}</div>
+  ${pager("/", 1, true)}
+</section>` : ""}
+`;
+  return layout({
+    canonical: "/", body,
+    jsonld: { "@context": "https://schema.org", "@type": "WebSite", name: config.siteName, url: config.siteUrl, potentialAction: { "@type": "SearchAction", target: `${config.siteUrl}/zoeken?q={q}`, "query-input": "required name=q" } },
+  });
+}
+
+function emptyHome() {
+  return html`<section class="wrap empty-hero">
+    <p class="kicker">Bijna live</p>
+    <h1 class="big-h">De eerste verhalen komen eraan</h1>
+    <p>Zodra de redactie de eerste artikelen heeft goedgekeurd, verschijnen ze hier. Kijk alvast of jouw woonplaats erbij staat.</p>
+    <div class="map-wrap">${nlMap()}</div>
+  </section>`;
+}
+
+// ---------- Artikel ----------
+export function article(a, { preview = false } = {}) {
+  const c = cat(a.category);
+  const rows = DB.placesOf(a.id).map((r) => P.byId.get(r.place_id)).filter(Boolean);
+  const order = { woonplaats: 0, gemeente: 1, provincie: 2 };
+  const placeList = [...rows].sort((x, y) => order[x.type] - order[y.type]);
+  const prim = primaryPlace(a);
+  const moreHere = prim ? DB.byPlace([prim.id], { limit: 5 }).filter((x) => x.id !== a.id).slice(0, 4) : [];
+  const related = DB.latest({ limit: 4, category: a.category, excludeIds: [a.id, ...moreHere.map((x) => x.id)] });
+  const url = `${config.siteUrl}/nieuws/${a.slug}`;
+  const text = plainText(a.body);
+  const tags = JSON.parse(a.tags || "[]");
+
+  const body = html`
+<article class="wrap article" style="--c:${c.color}">
+  ${preview ? html`<div class="preview-bar">Voorbeeld: dit artikel staat nog niet online (${a.status}).</div>` : ""}
+  <header class="article-head">
+    <div class="meta">${sticker(a.category)}${demoBadge(a)}${placeList.filter((p) => p.type !== "provincie").slice(0, 3).map(placeTag)}</div>
+    <h1>${a.title}</h1>
+    <p class="article-dek">${a.dek}</p>
+    <div class="byline">
+      <span class="byline-avatar" aria-hidden="true">${a.emoji || c.emoji}</span>
+      <div><strong>Redactie ${config.siteName}</strong><br>
+      <span class="muted">${icon("clock")}${nlDate(a.published_at || a.created_at)} · ${readingTime(text)} min lezen</span></div>
+      <div class="share" data-share data-title="${a.title}" data-url="${url}">
+        <a class="icon-btn" href="https://wa.me/?text=${encodeURIComponent(a.title + " " + url)}" target="_blank" rel="noopener" aria-label="Deel via WhatsApp">${raw('<svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7a11.6 11.6 0 0 1-4.5-4c-.3-.5-1-1.4-1-2.6s.7-1.9.9-2.1c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.2.5.1.7-.1l.9-1.1c.2-.3.4-.2.7-.1l1.9.9c.3.1.5.2.6.3 0 .2 0 .8-.2 1.4z"/></svg>')}</a>
+        <button class="icon-btn" type="button" data-copy-link aria-label="Kopieer link">${icon("link")}</button>
+        <button class="icon-btn" type="button" data-native-share aria-label="Delen" hidden>${icon("share")}</button>
+      </div>
+    </div>
+  </header>
+  <figure class="article-figure"><img src="${imgSrc(a)}" alt="${a.image_alt || ""}" width="1200" height="675" fetchpriority="high"></figure>
+  <div class="article-grid">
+    <div class="prose">
+      ${raw(renderMarkdown(a.body))}
+      ${aiNote(a)}
+      ${tags.length ? html`<p class="tags">${tags.map((t) => html`<a class="tag" href="/zoeken?q=${encodeURIComponent(t)}">#${t}</a>`)}</p>` : ""}
+      <aside class="tip-box">
+        <strong>Weet jij hier meer over?</strong>
+        <p>Was je erbij, ken je iemand die er meer van weet of heb je een foto? Laat het ons weten.</p>
+        <a class="btn" href="/tip?over=${encodeURIComponent(a.slug)}">Tip de redactie</a>
+      </aside>
+    </div>
+    <aside class="article-side">
+      ${prim ? html`<div class="side-box">
+        <h2>Meer uit ${prim.name}</h2>
+        ${moreHere.length ? html`<ol class="minis">${moreHere.map((x) => card(x, "mini"))}</ol>` : html`<p class="muted">Dit is het eerste verhaal uit ${prim.name}.</p>`}
+        <a class="btn btn-ghost btn-block" href="/${prim.slug}">Naar de pagina van ${prim.name}</a>
+      </div>` : ""}
+      ${placeList.length ? html`<div class="side-box"><h2>Plekken in dit verhaal</h2><div class="chips">${placeList.map((p) => html`<a class="chip" href="/${p.slug}">${p.name}</a>`)}</div></div>` : ""}
+    </aside>
+  </div>
+</article>
+${related.length ? html`<section class="wrap">${sectionHead(`Meer ${c.long.toLowerCase()}`, { href: `/rubriek/${a.category}`, color: c.color })}<div class="grid grid-4">${related.map((x) => card(x))}</div></section>` : ""}
+`;
+  return layout({
+    title: a.title, description: a.dek, canonical: `/nieuws/${a.slug}`, type: "article", body, image: imgSrc(a).endsWith(".svg") ? null : imgSrc(a),
+    noindex: preview || a.status !== "published",
+    head: `<meta property="article:published_time" content="${a.published_at || a.created_at}"><meta property="article:section" content="${c.long}">`,
+    jsonld: {
+      "@context": "https://schema.org", "@type": "NewsArticle", headline: a.title, description: a.dek,
+      datePublished: a.published_at || a.created_at, dateModified: a.updated_at || a.published_at,
+      image: [imgSrc(a).startsWith("/media") ? config.siteUrl + imgSrc(a) : `${config.siteUrl}/static/img/og.png`],
+      author: { "@type": "Organization", name: `Redactie ${config.siteName}`, url: `${config.siteUrl}/over-ons` },
+      publisher: { "@type": "Organization", name: config.siteName, logo: { "@type": "ImageObject", url: `${config.siteUrl}/static/img/icon-512.png` } },
+      mainEntityOfPage: url, articleSection: c.long, inLanguage: "nl-NL",
+      ...(prim ? { contentLocation: { "@type": "Place", name: prim.name, geo: prim.lat ? { "@type": "GeoCoordinates", latitude: prim.lat, longitude: prim.lon } : undefined } } : {}),
+    },
+  });
+}
+
+// ---------- Plaatspagina (provincie / gemeente / woonplaats) ----------
+export function place(p, page = 1) {
+  const counts = DB.placeCounts();
+  const parents = P.parentsOf(p);
+  const items = DB.byPlace([p.id], { limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE });
+  const total = counts.get(p.id)?.n || 0;
+  const typeLabel = p.type === "provincie" ? "Provincie" : p.type === "gemeente" ? `Gemeente in ${P.byId.get(p.provinceId)?.name}` : `Woonplaats in gemeente ${P.byId.get(p.gemeenteId)?.name}`;
+  const children = p.type === "provincie" ? P.gemeentenOf(p.id) : p.type === "gemeente" ? P.woonplaatsenOf(p.id).filter((w) => w.slug) : [];
+  const near = P.nearby(p, 10);
+  let fallback = [];
+  if (!items.length && page === 1) {
+    const up = parents.length ? parents[parents.length - 1] : null;
+    fallback = up ? DB.byPlace([up.id], { limit: 6 }) : [];
+    if (!fallback.length && parents[0]) fallback = DB.byPlace([parents[0].id], { limit: 6 });
+  }
+  const prov = p.type === "provincie" ? p : P.byId.get(p.provinceId || P.byId.get(p.gemeenteId)?.provinceId);
+
+  const body = html`
+<section class="place-hero">
+  <div class="wrap place-hero-grid">
+    <div>
+      <nav class="crumbs" aria-label="Kruimelpad"><a href="/">Voorpagina</a>${parents.map((x) => html`<span>/</span><a href="/${x.slug}">${x.name}</a>`)}</nav>
+      <p class="kicker">${typeLabel}</p>
+      <h1 class="place-name">${p.name}</h1>
+      <p class="place-stats">${total ? html`<strong>${total}</strong> ${total === 1 ? "verhaal" : "verhalen"} uit ${p.name}` : html`Nog geen verhalen uit ${p.name}`}</p>
+      <div class="place-actions">
+        <button class="btn" type="button" data-set-place="${p.slug}" data-place-name="${p.name}">${icon("pin")}Maak dit mijn plek</button>
+        <a class="btn btn-ghost" href="/${p.slug}/feed.xml">${icon("rss")}RSS</a>
+      </div>
+    </div>
+    ${prov ? html`<div class="place-map">${nlMap({ active: prov.slug, counts })}</div>` : ""}
+  </div>
+</section>
+<div class="wrap place-grid">
+  <section>
+    ${items.length ? html`
+      <div class="rows">${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>
+      ${pager(`/${p.slug}`, page, items.length > PER_PAGE)}`
+    : html`<div class="empty">
+        <p class="empty-emoji" aria-hidden="true">🌱</p>
+        <h2>Nog stil in ${p.name}</h2>
+        <p>Er is nog geen nieuws uit ${p.name}. Gebeurt er iets? <a href="/tip?plaats=${encodeURIComponent(p.name)}">Tip de redactie</a>.</p>
+      </div>
+      ${fallback.length ? html`${sectionHead(`Nieuws uit de buurt`)}<div class="rows">${fallback.map((a) => card(a, "row"))}</div>` : ""}`}
+  </section>
+  <aside class="place-side">
+    ${children.length ? html`<div class="side-box"><h2>${p.type === "provincie" ? "Gemeenten" : "Woonplaatsen"}</h2>
+      <div class="chips chips-small">${children.map((x) => html`<a class="chip${counts.get(x.id) ? " has-news" : ""}" href="/${x.slug}">${x.name}${counts.get(x.id) ? html`<b>${counts.get(x.id).n}</b>` : ""}</a>`)}</div></div>` : ""}
+    ${near.length ? html`<div class="side-box"><h2>In de buurt</h2><div class="chips chips-small">${near.map((x) => html`<a class="chip" href="/${x.slug}">${x.name}</a>`)}</div></div>` : ""}
+  </aside>
+</div>`;
+  const desc = `Het laatste nieuws uit ${p.name}${p.type !== "provincie" && prov ? ` (${prov.name})` : ""}: 112, verkeer, wonen, school en meer. Door en voor jongeren.`;
+  return layout({
+    title: page > 1 ? `Nieuws uit ${p.name}, pagina ${page}` : `Nieuws uit ${p.name}`, description: desc,
+    canonical: page > 1 ? `/${p.slug}?pagina=${page}` : `/${p.slug}`, body,
+    noindex: !total, feed: `/${p.slug}/feed.xml`,
+    jsonld: { "@context": "https://schema.org", "@type": "CollectionPage", name: `Nieuws uit ${p.name}`, about: { "@type": "Place", name: p.name, geo: p.lat ? { "@type": "GeoCoordinates", latitude: p.lat, longitude: p.lon } : undefined } },
+  });
+}
+
+export function choosePlace(slug, list) {
+  const body = html`<div class="wrap narrow">
+    <h1 class="big-h">Welke bedoel je?</h1>
+    <p>Er zijn meerdere plaatsen met deze naam.</p>
+    <ul class="choose">${list.map((p) => html`<li><a href="/${p.slug}"><strong>${p.name}</strong><span>${P.label(p)}</span>${icon("arrow")}</a></li>`)}</ul>
+  </div>`;
+  return layout({ title: "Welke plaats bedoel je?", canonical: `/${slug}`, body, noindex: true });
+}
+
+// ---------- Rubriek ----------
+export function category(key, page = 1) {
+  const c = cat(key);
+  const items = DB.latest({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE, category: key });
+  const body = html`
+<section class="cat-hero" style="--c:${c.color}"><div class="wrap">
+  <p class="cat-emoji" aria-hidden="true">${c.emoji}</p><h1 class="big-h">${c.long}</h1>
+</div></section>
+<div class="wrap">
+  ${items.length ? html`${page === 1 && items.length > 4 ? html`<div class="grid grid-2 cat-top">${items.slice(0, 2).map((a) => card(a, "big"))}</div>` : ""}
+  <div class="rows">${items.slice(page === 1 && items.length > 4 ? 2 : 0, PER_PAGE).map((a) => card(a, "row"))}</div>
+  ${pager(`/rubriek/${key}`, page, items.length > PER_PAGE)}` : html`<div class="empty"><p class="empty-emoji">${c.emoji}</p><h2>Nog niks in ${c.long}</h2><p>Kom snel terug.</p></div>`}
+</div>`;
+  return layout({ title: `${c.long}: het laatste nieuws`, description: `Het laatste nieuws over ${c.long.toLowerCase()}, kort en duidelijk.`, canonical: `/rubriek/${key}${page > 1 ? `?pagina=${page}` : ""}`, body, noindex: !items.length });
+}
+
+// ---------- Zoeken ----------
+export function searchPage(q) {
+  const query = String(q || "").trim().slice(0, 100);
+  const results = query ? DB.search(query) : [];
+  const k = query.toLowerCase();
+  const placeHits = query.length >= 2
+    ? P.places.filter((p) => p.name.toLowerCase().startsWith(k)).sort((a, b) => ({ provincie: 0, gemeente: 1, woonplaats: 2 }[a.type] - { provincie: 0, gemeente: 1, woonplaats: 2 }[b.type])).slice(0, 8)
+    : [];
+  const body = html`<div class="wrap narrow">
+    <h1 class="big-h">Zoeken</h1>
+    <form action="/zoeken" method="get" class="searchform searchform-big" role="search">
+      <label class="visually-hidden" for="q2">Zoekterm</label>
+      <input id="q2" name="q" type="search" value="${query}" placeholder="Zoek nieuws of je woonplaats…" data-place-search autocomplete="off">
+      <button class="btn" type="submit">Zoek</button>
+      <div class="suggest" data-suggest hidden></div>
+    </form>
+    ${placeHits.length ? html`<h2 class="small-h">Plaatsen</h2><div class="chips">${placeHits.map((p) => html`<a class="chip" href="/${p.slug}">${icon("pin")}${p.name}<small>${p.type}</small></a>`)}</div>` : ""}
+    ${query ? html`<h2 class="small-h">${results.length ? `${results.length} artikelen` : "Geen artikelen gevonden"}</h2><div class="rows">${results.map((a) => card(a, "row"))}</div>` : ""}
+  </div>`;
+  return layout({ title: query ? `Zoeken: ${query}` : "Zoeken", canonical: "/zoeken", body, noindex: true });
+}
+
+// ---------- Alle plaatsen ----------
+export function directory() {
+  const counts = DB.placeCounts();
+  const body = html`<div class="wrap">
+    <h1 class="big-h">Alle plaatsen</h1>
+    <p class="lead-p">${P.provinces.length} provincies, ${P.gemeenten.length} gemeenten en ${P.woonplaatsTotal.toLocaleString("nl-NL")} woonplaatsen. Elke plek heeft een eigen nieuwspagina.</p>
+    <div class="dir">${P.provinces.map((prov) => html`<section class="dir-prov">
+      <h2><a href="/${prov.slug}">${prov.name}</a>${counts.get(prov.id) ? html` <small>${counts.get(prov.id).n}</small>` : ""}</h2>
+      <ul>${P.gemeentenOf(prov.id).map((g) => html`<li><a href="/${g.slug}"${counts.get(g.id) ? raw(' class="has-news"') : ""}>${g.name}</a></li>`)}</ul>
+    </section>`)}</div>
+  </div>`;
+  return layout({ title: "Alle provincies en gemeenten", description: "Kies je provincie, gemeente of woonplaats en lees het nieuws uit je eigen buurt.", canonical: "/plaatsen", body });
+}
+
+// ---------- Tip ----------
+export function tipPage({ sent = false, error = null, values = {} } = {}) {
+  const body = html`<div class="wrap narrow">
+    <p class="kicker">Door jongeren, voor jongeren</p>
+    <h1 class="big-h">Tip de redactie</h1>
+    ${sent ? html`<div class="notice notice-ok"><strong>Dankjewel!</strong> Je tip is binnen. De redactie kijkt ernaar.</div>` : html`
+    <p class="lead-p">Gebeurt er iets bij jou op school, in je straat of in je stad? Laat het ons weten. Je mag anoniem blijven.</p>
+    ${error ? html`<div class="notice notice-err">${error}</div>` : ""}
+    <form class="form" method="post" action="/tip">
+      <input type="hidden" name="t" value="${Date.now()}">
+      <div class="hp" aria-hidden="true"><label>Laat dit leeg <input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <label>Wat is er aan de hand? *<textarea name="message" rows="6" required maxlength="4000">${values.message || ""}</textarea></label>
+      <label>Waar?<input name="place" maxlength="120" value="${values.place || ""}" placeholder="Woonplaats of school"></label>
+      <div class="form-2">
+        <label>Je naam (mag leeg)<input name="name" maxlength="80" value="${values.name || ""}"></label>
+        <label>Hoe kunnen we je bereiken? (mag leeg)<input name="contact" maxlength="120" value="${values.contact || ""}" placeholder="E-mail of Instagram"></label>
+      </div>
+      ${values.over ? html`<input type="hidden" name="over" value="${values.over}">` : ""}
+      <button class="btn btn-big" type="submit">Verstuur tip</button>
+      <p class="muted small">We gebruiken je gegevens alleen om contact op te nemen over je tip. Zie <a href="/privacy">privacy</a>.</p>
+    </form>`}
+  </div>`;
+  return layout({ title: "Tip de redactie", canonical: "/tip", body });
+}
+
+// ---------- Over ons / privacy ----------
+export function about() {
+  const review = config.publishMode === "review";
+  const body = html`<div class="wrap narrow prose-page">
+    <p class="kicker">Over ons</p>
+    <h1 class="big-h">Nieuws door en voor jongeren</h1>
+    <p class="lead-p">${config.siteName} maakt nieuws voor iedereen tussen ongeveer 15 en 25. Kort, duidelijk en zonder gedoe. En niet alleen het grote nieuws: elke provincie, gemeente en woonplaats in Nederland heeft een eigen pagina.</p>
+    <h2>Hoe we werken</h2>
+    <p>We volgen openbare informatie van onder meer politie en overheid en maken daar eigen verhalen van, in gewone taal. We gebruiken daarbij slimme hulpmiddelen, waaronder AI, om snel genoeg te zijn voor al die plekken.</p>
+    ${review
+      ? html`<p>Elk artikel wordt nagelezen en goedgekeurd door een redacteur voordat het online komt. De redactie is verantwoordelijk voor alles wat op de site staat.</p>`
+      : html`<p>Sommige artikelen worden volledig automatisch gemaakt met AI. Die artikelen zijn onderaan herkenbaar aan een melding.</p>`}
+    <h2>Fout gezien?</h2>
+    <p>Klopt er iets niet? Laat het ons weten via <a href="/tip">de tippagina</a>${config.contactEmail ? html` of mail naar <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : ""}. We passen het zo snel mogelijk aan.</p>
+    <h2>Meedoen?</h2>
+    <p>Wil je zelf schrijven, filmen of redigeren voor ${config.siteName}? Stuur ons een bericht via de tippagina en vertel wat je wil doen.</p>
+  </div>`;
+  return layout({ title: "Over ons", canonical: "/over-ons", body });
+}
+
+export function privacy() {
+  const body = html`<div class="wrap narrow prose-page">
+    <h1 class="big-h">Privacy</h1>
+    <p class="lead-p">Kort: we volgen je niet.</p>
+    <h2>Geen cookies, geen trackers</h2>
+    <p>${config.siteName} gebruikt geen cookies en geen advertentie- of analysetrackers. Lettertypes en afbeeldingen komen van onze eigen server.</p>
+    <h2>Wat bewaart je browser?</h2>
+    <p>Als je een plek kiest ("Maak dit mijn plek") of de donkere modus aanzet, onthoudt je eigen browser dat. Die keuze komt niet bij ons terecht.</p>
+    <h2>Tips</h2>
+    <p>Stuur je een tip, dan bewaren we wat je invult (bericht, plaats en eventueel naam en contactgegevens) alleen om je tip te behandelen. Je kunt vragen om je gegevens te laten verwijderen via de tippagina${config.contactEmail ? html` of ${config.contactEmail}` : ""}.</p>
+    <h2>Statistieken</h2>
+    <p>We tellen hoe vaak een artikel wordt bekeken, zonder te weten wie je bent. Zo zien we wat veel gelezen wordt.</p>
+  </div>`;
+  return layout({ title: "Privacy", canonical: "/privacy", body });
+}
+
+export function notFound() {
+  const body = html`<div class="wrap narrow empty">
+    <p class="empty-emoji" aria-hidden="true">🫥</p>
+    <h1 class="big-h">Deze pagina bestaat niet (meer)</h1>
+    <p>Misschien zoek je een plaats? Probeer het via de zoekbalk, of ga naar de <a href="/">voorpagina</a>.</p>
+    <form action="/zoeken" method="get" class="searchform searchform-big" role="search">
+      <label class="visually-hidden" for="q404">Zoek</label>
+      <input id="q404" name="q" type="search" placeholder="Zoek nieuws of je woonplaats…" data-place-search autocomplete="off">
+      <button class="btn" type="submit">Zoek</button>
+      <div class="suggest" data-suggest hidden></div>
+    </form>
+  </div>`;
+  return layout({ title: "Niet gevonden", canonical: "/404", body, noindex: true });
+}

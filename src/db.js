@@ -1,0 +1,148 @@
+// SQLite-database (ingebouwd in Node, geen aparte databaseserver nodig).
+import { DatabaseSync } from "node:sqlite";
+import { config } from "./config.js";
+
+export const db = new DatabaseSync(config.dbFile);
+db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS source_items (
+  id INTEGER PRIMARY KEY,
+  source TEXT NOT NULL,
+  source_uid TEXT NOT NULL,
+  url TEXT,
+  title TEXT,
+  text TEXT,
+  area TEXT,
+  lat REAL, lon REAL,
+  published_at TEXT,
+  status TEXT NOT NULL DEFAULT 'new',      -- new | processing | done | skipped | error
+  note TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE(source, source_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_items_status ON source_items(status, published_at);
+
+CREATE TABLE IF NOT EXISTS articles (
+  id INTEGER PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  source_item_id INTEGER REFERENCES source_items(id),
+  title TEXT NOT NULL,
+  dek TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',           -- eenvoudige markdown
+  category TEXT NOT NULL DEFAULT 'binnenland',
+  emoji TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  is_national INTEGER NOT NULL DEFAULT 0,
+  image TEXT,                              -- bestandsnaam in storage/media
+  image_alt TEXT,
+  image_meta TEXT,                         -- intern: fotograaf/licentie
+  image_query TEXT,
+  status TEXT NOT NULL DEFAULT 'review',   -- review | published | rejected
+  ai_label INTEGER NOT NULL DEFAULT 0,
+  demo INTEGER NOT NULL DEFAULT 0,
+  views INTEGER NOT NULL DEFAULT 0,
+  reviewed_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  published_at TEXT,
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_articles_pub ON articles(status, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_articles_cat ON articles(category, status, published_at DESC);
+
+CREATE TABLE IF NOT EXISTS article_places (
+  article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  place_id TEXT NOT NULL,
+  primary_place INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (article_id, place_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ap_place ON article_places(place_id, article_id);
+
+CREATE TABLE IF NOT EXISTS tips (
+  id INTEGER PRIMARY KEY,
+  name TEXT, contact TEXT, place TEXT, message TEXT NOT NULL,
+  handled INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+
+CREATE TABLE IF NOT EXISTS used_photos (provider TEXT, photo_id TEXT, used_at TEXT, PRIMARY KEY(provider, photo_id));
+
+CREATE VIRTUAL TABLE IF NOT EXISTS articles_fts USING fts5(title, dek, body, content='articles', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER IF NOT EXISTS articles_ai AFTER INSERT ON articles BEGIN
+  INSERT INTO articles_fts(rowid, title, dek, body) VALUES (new.id, new.title, new.dek, new.body);
+END;
+CREATE TRIGGER IF NOT EXISTS articles_ad AFTER DELETE ON articles BEGIN
+  INSERT INTO articles_fts(articles_fts, rowid, title, dek, body) VALUES ('delete', old.id, old.title, old.dek, old.body);
+END;
+CREATE TRIGGER IF NOT EXISTS articles_au AFTER UPDATE OF title, dek, body ON articles BEGIN
+  INSERT INTO articles_fts(articles_fts, rowid, title, dek, body) VALUES ('delete', old.id, old.title, old.dek, old.body);
+  INSERT INTO articles_fts(rowid, title, dek, body) VALUES (new.id, new.title, new.dek, new.body);
+END;
+`);
+
+export function getSetting(key, dflt = null) {
+  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
+  return row ? row.value : dflt;
+}
+export function setSetting(key, value) {
+  db.prepare("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, String(value));
+}
+
+export function tx(fn) {
+  db.exec("BEGIN");
+  try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; }
+}
+
+// ---------- Artikelen lezen ----------
+const PUB = "a.status = 'published'";
+
+export function latest({ limit = 20, offset = 0, category = null, excludeIds = [] } = {}) {
+  const ex = excludeIds.length ? `AND a.id NOT IN (${excludeIds.map(Number).join(",")})` : "";
+  if (category) {
+    return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.category = ? ${ex} ORDER BY a.published_at DESC LIMIT ? OFFSET ?`).all(category, limit, offset);
+  }
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${ex} ORDER BY a.published_at DESC LIMIT ? OFFSET ?`).all(limit, offset);
+}
+
+export function byPlace(placeIds, { limit = 20, offset = 0 } = {}) {
+  if (!placeIds.length) return [];
+  const qs = placeIds.map(() => "?").join(",");
+  return db.prepare(`SELECT DISTINCT a.* FROM articles a JOIN article_places ap ON ap.article_id = a.id
+    WHERE ${PUB} AND ap.place_id IN (${qs}) ORDER BY a.published_at DESC LIMIT ? OFFSET ?`).all(...placeIds, limit, offset);
+}
+
+export function countByPlace(placeId) {
+  return db.prepare(`SELECT COUNT(*) n FROM articles a JOIN article_places ap ON ap.article_id = a.id WHERE ${PUB} AND ap.place_id = ?`).get(placeId).n;
+}
+
+export function placeCounts() {
+  return new Map(db.prepare(`SELECT ap.place_id id, COUNT(*) n, MAX(a.published_at) last FROM article_places ap JOIN articles a ON a.id = ap.article_id WHERE ${PUB} GROUP BY ap.place_id`).all().map((r) => [r.id, r]));
+}
+
+export function trending(limit = 5) {
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.published_at > datetime('now','-2 days') ORDER BY a.views DESC, a.published_at DESC LIMIT ?`).all(limit);
+}
+
+export function articleBySlug(slug) {
+  return db.prepare("SELECT * FROM articles WHERE slug = ?").get(slug);
+}
+export function articleById(id) {
+  return db.prepare("SELECT * FROM articles WHERE id = ?").get(id);
+}
+export function placesOf(articleId) {
+  return db.prepare("SELECT place_id, primary_place FROM article_places WHERE article_id = ? ORDER BY primary_place DESC").all(articleId);
+}
+
+export function search(q, limit = 30) {
+  const terms = String(q).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  if (!terms.length) return [];
+  const match = terms.slice(0, 8).map((t) => `"${t}"*`).join(" ");
+  return db.prepare(`SELECT a.* FROM articles_fts f JOIN articles a ON a.id = f.rowid WHERE articles_fts MATCH ? AND ${PUB} ORDER BY bm25(articles_fts), a.published_at DESC LIMIT ?`).all(match, limit);
+}
+
+export function addView(id) {
+  db.prepare("UPDATE articles SET views = views + 1 WHERE id = ?").run(id);
+}
