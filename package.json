@@ -14,7 +14,8 @@
     "build:places": "node --no-warnings scripts/build-places.js",
     "demo": "node --no-warnings scripts/seed-demo.js",
     "check": "node --no-warnings scripts/check.js",
-    "fotos": "node --no-warnings scripts/fotos.js"
+    "fotos": "node --no-warnings scripts/fotos.js",
+    "startpakket": "node --no-warnings scripts/startpakket.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

@@ -63,7 +63,43 @@ Tip: laat een paar jongeren als redacteur meedraaien. Ze krijgen dezelfde login,
 
 ---
 
-## Installeren op je eigen server
+## Snel installeren (aanrader)
+
+Op een verse Hetzner-server (Ubuntu of de app "Docker CE"), ingelogd als root. Eerst geef je de server leestoegang tot de privé-repository:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/github -N "" -C "jongvandaag-server"
+```
+
+```bash
+cat ~/.ssh/github.pub
+```
+
+Zet die regel op GitHub bij de repository: **Settings → Deploy keys → Add deploy key**, zonder schrijfrechten. Daarna haal je de code op:
+
+```bash
+GIT_SSH_COMMAND="ssh -i ~/.ssh/github -o StrictHostKeyChecking=accept-new" git clone git@github.com:RobertMakkink/jongvandaag.git
+```
+
+Dan installeer je alles in één keer:
+
+```bash
+cd jongvandaag && git config core.sshCommand "ssh -i ~/.ssh/github" && bash scripts/install.sh
+```
+
+Het script stelt een paar vragen: domein, hoofdredacteur, e-mail en API-sleutel. Daarna doet het de rest:
+
+- Docker installeren als dat nog niet is gebeurd
+- `.env` invullen, met een sterk wachtwoord en een geheime meldingen-link
+- de firewall instellen, zodat alleen poort 22, 80 en 443 openstaan
+- de site en de nieuwsmachine starten
+- het **startpakket** toevoegen: 14 artikelen met foto's die klaarstaan in `/redactie`
+- een **dagelijkse back-up** inplannen in `/root/jongvandaag-backups`
+- alles controleren, en je login en de DNS-instructies laten zien
+
+Later updaten doe je met `bash scripts/update.sh`.
+
+## Installeren op je eigen server (stap voor stap)
 
 Je hebt nodig:
 
