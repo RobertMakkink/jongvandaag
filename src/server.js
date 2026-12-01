@@ -60,6 +60,7 @@ app.get("/zoeken", (req, res) => send(res, V.searchPage(req.query.q), 200, 30));
 app.get("/plaatsen", (req, res) => send(res, V.directory(), 200, 300));
 app.get("/over-ons", (req, res) => send(res, V.about(), 200, 600));
 app.get("/privacy", (req, res) => send(res, V.privacy(), 200, 600));
+app.get("/colofon", (req, res) => send(res, V.colofon(), 200, 600));
 
 // Tips (door jongeren)
 const tipLimiter = new Map();

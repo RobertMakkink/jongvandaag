@@ -22,8 +22,10 @@ export function home(page = 1) {
     });
   }
   const top = DB.latest({ limit: 9 });
-  const lead = top[0];
-  const side = top.slice(1, 9);
+  // Hoofdverhaal: het nieuwste artikel mét foto uit de laatste vier (anders gewoon het nieuwste)
+  const leadIdx = Math.max(0, top.slice(0, 4).findIndex((a) => a.image));
+  const lead = top[leadIdx];
+  const side = top.filter((_, i) => i !== leadIdx).slice(0, 8);
   const used = top.map((a) => a.id);
   const trending = DB.trending(5);
   const rails = Object.keys(CATEGORIES)
@@ -330,6 +332,33 @@ export function about() {
     <p>Wil je zelf schrijven, filmen of redigeren voor ${config.siteName}? Stuur ons een bericht via de tippagina en vertel wat je wil doen.</p>
   </div>`;
   return layout({ title: "Over ons", canonical: "/over-ons", body });
+}
+
+export function colofon() {
+  const review = config.publishMode === "review";
+  const row = (k, v) => (v ? html`<tr><th scope="row">${k}</th><td>${v}</td></tr>` : "");
+  const body = html`<div class="wrap narrow prose-page">
+    <p class="kicker">Colofon</p>
+    <h1 class="big-h">Wie maakt ${config.siteName}?</h1>
+    <div class="table-wrap"><table class="colofon">
+      ${row("Hoofdredactie", config.editorName)}
+      ${row("Uitgever", config.publisherName || config.siteName)}
+      ${row("KvK", config.kvk)}
+      ${config.contactEmail ? html`<tr><th scope="row">Contact</th><td><a href="mailto:${config.contactEmail}">${config.contactEmail}</a></td></tr>` : ""}
+      <tr><th scope="row">Tips</th><td><a href="/tip">Tip de redactie</a></td></tr>
+    </table></div>
+    <h2>Verantwoordelijkheid</h2>
+    <p>${review
+      ? `De redactie van ${config.siteName} leest en controleert elk artikel voordat het online komt, en is verantwoordelijk voor alles wat op de site staat.`
+      : `Een deel van de artikelen wordt automatisch gemaakt en niet vooraf door een redacteur gelezen. Die artikelen zijn onderaan gemarkeerd.`}</p>
+    <h2>Bronnen</h2>
+    <p>We baseren ons nieuws op openbare informatie van onder meer politie, Openbaar Ministerie, KNMI, inspecties en de Rijksoverheid, en op tips van lezers. Feiten checken we bij de oorspronkelijke bron.</p>
+    <h2>Fout gezien?</h2>
+    <p>Klopt er iets niet in een artikel? Laat het ons weten via <a href="/tip">de tippagina</a>${config.contactEmail ? html` of <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : ""}. We passen fouten zo snel mogelijk aan. Wil je dat je naam of foto uit een artikel wordt gehaald? Neem contact op, dan kijken we er meteen naar.</p>
+    <h2>Foto's</h2>
+    <p>We gebruiken rechtenvrije foto's (onder meer CC0 en publiek domein) als sfeerbeeld. Een foto bij een artikel laat niet de echte personen of plek uit het nieuws zien, tenzij dat erbij staat.</p>
+  </div>`;
+  return layout({ title: "Colofon", canonical: "/colofon", body });
 }
 
 export function privacy() {

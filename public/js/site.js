@@ -84,6 +84,19 @@
     }).catch(() => {});
   }
 
+  // "x min geleden" laten meelopen
+  const ago = (iso) => {
+    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return "net binnen";
+    if (s < 3600) return Math.floor(s / 60) + " min geleden";
+    if (s < 86400) return Math.floor(s / 3600) + " uur geleden";
+    const d = Math.floor(s / 86400);
+    return d === 1 ? "gisteren" : d < 7 ? d + " dagen geleden" : null;
+  };
+  const tick = () => $$("time[data-ago]").forEach((t) => { const v = ago(t.getAttribute("datetime")); if (v) t.textContent = v; });
+  tick();
+  setInterval(tick, 60000);
+
   // Delen
   const share = $("[data-share]");
   if (share) {

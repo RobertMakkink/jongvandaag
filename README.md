@@ -83,19 +83,24 @@ curl -fsSL https://get.docker.com | sh
 
 ### 3. Bestanden op de server zetten en instellen
 
-Zet de map `jongvandaag` op de server, bijvoorbeeld met `scp` of via GitHub. Ga daarna in die map staan:
+Haal de code op en maak je instellingenbestand:
 
 ```bash
-cd jongvandaag
-cp .env.example .env
-nano .env
+git clone https://github.com/RobertMakkink/jongvandaag.git
+```
+
+```bash
+cd jongvandaag && cp .env.example .env && nano .env
 ```
 
 Vul in `.env` minimaal deze waarden in:
 
-- `ADMIN_PASSWORD`: een lang wachtwoord
+- `ADMIN_PASSWORD`: een lang wachtwoord (minimaal 12 tekens)
 - `ANTHROPIC_API_KEY`: aan te maken op console.anthropic.com
-- `PEXELS_API_KEY` en/of `PIXABAY_API_KEY`: gratis, voor de foto's
+- `EDITOR_NAME`: naam van de hoofdredacteur (komt op `/colofon`)
+- `CONTACT_EMAIL`: een e-mailadres waarop lezers je kunnen bereiken
+
+Foto's werken zonder sleutel. Pexels en Pixabay zijn optioneel.
 
 ### 4. Starten
 
@@ -137,6 +142,41 @@ Back-up maken van de database en de foto's:
 
 ```bash
 docker run --rm -v jongvandaag_storage:/data -v $PWD:/backup alpine tar czf /backup/backup-$(date +%F).tgz -C /data .
+```
+
+## Checklist: live gaan
+
+| ✔ | Wat |
+|---|---|
+| ☐ | Server met Docker draait en `jongvandaag.nl` + `www` wijzen ernaar (A-record) |
+| ☐ | `.env` ingevuld: `ADMIN_PASSWORD`, `ANTHROPIC_API_KEY`, `EDITOR_NAME`, `CONTACT_EMAIL`, `SITE_URL=https://jongvandaag.nl` |
+| ☐ | Maandlimiet ingesteld in de Anthropic Console |
+| ☐ | `docker compose up -d --build` gedraaid en `npm run check` geeft geen ❌ |
+| ☐ | Ingelogd op `/redactie` en het eerste artikel goedgekeurd |
+| ☐ | Telefoonmelding (ntfy) werkt |
+| ☐ | Sitemaps aangemeld in Google Search Console (`/sitemap.xml` en `/sitemap-news.xml`) |
+| ☐ | Back-up ingesteld (zie hieronder) |
+
+Let op: als `jongvandaag.nl` nu nog naar de oude WordPress-site wijst, verdwijnen de oude berichten zodra je de DNS omzet. Wil je die bewaren, maak dan eerst een export in WordPress (Extra → Exporteren).
+
+## Foto's
+
+Elk artikel krijgt automatisch een rechtenvrije sfeerfoto. Een API-sleutel is daarvoor niet nodig.
+
+| Bron | Licentie | Sleutel nodig? |
+|---|---|---|
+| Openverse: StockSnap, Flickr en meer | Alleen CC0 en publiek domein | Nee |
+| Wikimedia Commons | Alleen CC0 en publiek domein, en alleen foto's vanaf 2000 | Nee |
+| Pexels / Pixabay | Eigen licentie, vrij te gebruiken | Ja, gratis (optioneel) |
+
+Bij CC0 en publiek domein hoef je geen fotograaf te vermelden. De herkomst en licentie van elke foto worden intern bewaard en staan bij het artikel in het redactiescherm.
+
+Foto's met mensen, portretten, kinderen, schilderijen en logo's worden automatisch overgeslagen. Zo komt er nooit een willekeurig gezicht naast een 112-bericht te staan. Vindt het systeem niets goeds, dan krijgt het artikel een gekleurde cover.
+
+Bevalt een foto niet? Open het artikel in het redactiescherm en vul bij **Andere foto zoeken** een Engelse zoekterm in, bijvoorbeeld `train station` of `police car`. Artikelen die nog geen foto hebben, voorzie je alsnog van een foto met:
+
+```bash
+docker compose run --rm web npm run fotos
 ```
 
 ## Lokaal uitproberen zonder server
@@ -212,7 +252,7 @@ Het aantal artikelen kan nooit hoger zijn dan wat de bronnen aanleveren: ongevee
 | Claude, `claude-opus-5-5` (standaard, beste kwaliteit) | Ongeveer $0,04 tot $0,06 per artikel, dus bij 100 artikelen per dag ongeveer $5 per dag |
 | Claude, `claude-sonnet-5-5` | Ongeveer de helft |
 | Claude, `claude-haiku-5-5` | Ongeveer $0,002 per artikel, wel wat minder goed geschreven |
-| Pexels en Pixabay | Gratis |
+| Foto's (Openverse, Commons, Pexels, Pixabay) | Gratis |
 
 Je kiest het model met `AI_MODEL` in `.env`. Zet in de Anthropic Console een maandlimiet, dan weet je zeker dat je niet meer uitgeeft dan je wilt.
 

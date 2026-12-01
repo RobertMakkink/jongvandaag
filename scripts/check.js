@@ -18,6 +18,7 @@ ok(`database: ${config.dbFile} (${db.prepare("SELECT COUNT(*) n FROM articles").
 config.siteUrl.startsWith("https://") ? ok(`SITE_URL ${config.siteUrl}`) : warn(`SITE_URL is ${config.siteUrl} (zet hier je https-adres)`);
 config.adminPassword && config.adminPassword !== "verander-dit-in-een-lang-wachtwoord" && config.adminPassword.length >= 12
   ? ok("redactie-wachtwoord ingesteld") : bad("ADMIN_PASSWORD ontbreekt of is te kort (minimaal 12 tekens)");
+config.editorName ? ok(`hoofdredacteur: ${config.editorName}`) : warn("EDITOR_NAME leeg: vul de naam van de hoofdredacteur in (komt op /colofon)");
 ok(`publiceermodus: ${config.publishMode === "review" ? "redactie keurt goed (geen AI-label)" : "automatisch (met AI-label)"}`);
 
 if (!config.anthropicKey) bad("ANTHROPIC_API_KEY ontbreekt: er worden geen artikelen geschreven");

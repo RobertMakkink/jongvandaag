@@ -290,6 +290,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .notice { padding: 14px 18px; border-radius: var(--radius-sm); border: 2px solid var(--line); margin: 16px 0; }
 .notice-ok { background: var(--lime); color: #141218; }
 .notice-err { background: #FFE1D9; color: #5A1200; }
+.table-wrap { overflow-x: auto; }
+.colofon { border-collapse: collapse; width: 100%; font-size: 17px; margin: 8px 0 12px; }
+.colofon th, .colofon td { text-align: left; padding: 10px 12px; border-bottom: 2px dashed var(--soft-line); vertical-align: top; }
+.colofon th { width: 38%; font-weight: 700; }
 .prose-page h2 { font: 800 26px/1.2 var(--display); margin: 32px 0 8px; }
 .prose-page p { font-size: 18px; }
 

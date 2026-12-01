@@ -80,7 +80,7 @@ Bij skip: vul skip_reason in en zet de andere velden op lege of korte waarden.
 ${catList}
 - places: de woonplaatsen, gemeenten of provincies waar het nieuws echt plaatsvindt of over gaat (bijv. ["Lelystad"], ["Den Haag", "Rotterdam"]). Niet de plek waar alleen een rechtbank of politiebureau zit, tenzij het daar gebeurde. Leeg als het landelijk is.
 - is_national: true als het nieuws heel Nederland raakt.
-- image_query: Engelse zoekterm (2-5 woorden) voor een rechtenvrije stockfoto die past bij de sfeer, generiek en zonder herkenbare echte personen of merken, bijv. "police car night", "dutch train station platform", "classroom students laptops", "wind turbines field". Nooit een slachtoffer, kind of lijk; bij geweld liever iets als "police tape night" of "blue police lights".
+- image_query: Engelse zoekterm (2-4 woorden) voor een rechtenvrije stockfoto die past bij de sfeer. Kies een voorwerp, voertuig, gebouw, dier of landschap, liefst zonder mensen in beeld en zonder merken, bijv. "police car night", "dutch train station platform", "classroom students laptops", "wind turbines field". Nooit een slachtoffer, kind of lijk; bij geweld liever iets als "police tape night" of "blue police lights".
 - image_alt: korte Nederlandse beschrijving van zo'n foto.
 - tags: 3-6 korte Nederlandse trefwoorden in kleine letters.`;
 

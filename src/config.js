@@ -28,6 +28,9 @@ export const config = {
   siteName: env("SITE_NAME", "JongVandaag"),
   tagline: env("SITE_TAGLINE", "Nieuws door en voor jongeren"),
   contactEmail: env("CONTACT_EMAIL", ""),
+  editorName: env("EDITOR_NAME", ""),       // hoofdredacteur (verantwoordelijk voor de inhoud)
+  publisherName: env("PUBLISHER_NAME", ""), // uitgever (persoon of bedrijf)
+  kvk: env("KVK_NUMBER", ""),
 
   dataDir,
   dbFile: path.join(dataDir, "jongvandaag.db"),
@@ -69,7 +72,7 @@ export const config = {
   ntfyUrl: env("NTFY_URL", ""),
   indexNowKey: env("INDEXNOW_KEY", ""),
 
-  userAgent: env("FETCH_USER_AGENT", "JongVandaagBot/1.0 (+nieuwsredactie)"),
+  userAgent: env("FETCH_USER_AGENT", `JongVandaagBot/1.0 (+${env("SITE_URL", "https://jongvandaag.nl")})`),
 };
 
 fs.mkdirSync(config.mediaDir, { recursive: true });
