@@ -32,7 +32,7 @@ else {
 }
 
 for (const [name, key] of [["Pexels", config.pexelsKey], ["Pixabay", config.pixabayKey]]) {
-  if (!key) { warn(`${name}: geen sleutel`); continue; }
+  if (!key) continue;
   try {
     const res = name === "Pexels"
       ? await fetch("https://api.pexels.com/v1/search?query=city&per_page=1", { headers: { Authorization: key } })
@@ -40,7 +40,7 @@ for (const [name, key] of [["Pexels", config.pexelsKey], ["Pixabay", config.pixa
     res.ok ? ok(`${name} werkt`) : bad(`${name}: ${res.status}`);
   } catch (e) { bad(`${name}: ${e.message}`); }
 }
-if (!config.pexelsKey && !config.pixabayKey) warn("geen fotosleutels: artikelen krijgen een gekleurde cover in plaats van een foto");
+if (!config.pexelsKey && !config.pixabayKey) ok("foto's via Openverse en Wikimedia Commons (zonder sleutel); Pexels/Pixabay zijn optioneel");
 
 for (const name of activeSources()) {
   try {

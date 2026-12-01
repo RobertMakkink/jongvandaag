@@ -15,9 +15,20 @@ let added = 0;
 
 for (const a of items) {
   const s = a.source;
-  if (db.prepare("SELECT 1 FROM source_items WHERE source = ? AND source_uid = ?").get(s.source, s.source_uid)) continue;
-  const r = db.prepare(`INSERT INTO source_items (source, source_uid, url, title, text, area, lat, lon, published_at, status, note)
-    VALUES (?,?,?,?,?,?,?,?,?, 'done', 'startpakket')`).run(s.source, s.source_uid, s.url, s.title, s.text, s.area, s.lat, s.lon, s.published_at);
+  // Heeft de nieuwsmachine dit bronbericht al opgehaald? Dan het startpakket-artikel eraan koppelen,
+  // tenzij er al een artikel van bestaat of de AI er op dit moment mee bezig is.
+  let itemId;
+  const existing = db.prepare("SELECT id, status FROM source_items WHERE source = ? AND source_uid = ?").get(s.source, s.source_uid);
+  if (existing) {
+    const hasArticle = db.prepare("SELECT 1 FROM articles WHERE source_item_id = ?").get(existing.id);
+    if (hasArticle || existing.status === "processing") continue;
+    db.prepare("UPDATE source_items SET status = 'done', note = 'startpakket' WHERE id = ?").run(existing.id);
+    itemId = existing.id;
+  } else {
+    const r = db.prepare(`INSERT INTO source_items (source, source_uid, url, title, text, area, lat, lon, published_at, status, note)
+      VALUES (?,?,?,?,?,?,?,?,?, 'done', 'startpakket')`).run(s.source, s.source_uid, s.url, s.title, s.text, s.area, s.lat, s.lon, s.published_at);
+    itemId = Number(r.lastInsertRowid);
+  }
 
   const ids = new Set();
   let primary = null;
@@ -34,7 +45,7 @@ for (const a of items) {
     image = { file: a.image, meta: a.image_meta };
   }
 
-  const id = saveArticle(a, { itemId: Number(r.lastInsertRowid), image, places: { ids: [...ids], primary } });
+  const id = saveArticle(a, { itemId, image, places: { ids: [...ids], primary } });
   // Oorspronkelijke tijd, zodat het startpakket niet meetelt voor het dagquotum van vandaag
   db.prepare("UPDATE articles SET created_at = ? WHERE id = ?").run(a.created_at, id);
   added++;
