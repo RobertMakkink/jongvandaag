@@ -43,6 +43,9 @@ else
   set_env ADMIN_PASSWORD "$PASS"
   set_env NTFY_URL "$NTFY"
   set_env INDEXNOW_KEY "$(openssl rand -hex 16)"
+  # Zolang het domein nog niet naar deze server wijst, is de site via het IP-adres te bekijken
+  IP4="$(curl -s -4 https://ifconfig.me || true)"
+  [ -n "$IP4" ] && echo "SERVER_IP=$IP4" >> .env
   ok "Instellingen opgeslagen in .env"
 fi
 # shellcheck disable=SC1091
