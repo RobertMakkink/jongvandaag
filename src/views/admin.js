@@ -7,6 +7,7 @@ import { db, placesOf, getSetting } from "../db.js";
 import { byId } from "../places.js";
 import { SOURCE_LABELS } from "../sources/index.js";
 import { imgSrc } from "./components.js";
+import { ASSET_V } from "./layout.js";
 import { quota } from "../pipeline.js";
 
 function shell(title, body, active = "", { refresh = 0 } = {}) {
@@ -15,7 +16,7 @@ function shell(title, body, active = "", { refresh = 0 } = {}) {
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${n ? `(${n}) ` : ""}${title} | Redactie ${config.siteName}</title><meta name="robots" content="noindex,nofollow">
 ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
-<link rel="stylesheet" href="/static/css/site.css"><link rel="stylesheet" href="/static/css/admin.css"></head>
+<link rel="stylesheet" href="/static/css/site.css?v=${ASSET_V}"><link rel="stylesheet" href="/static/css/admin.css?v=${ASSET_V}"></head>
 <body class="admin">
 <header class="adm-top">
   <a class="logo" href="/redactie"><span class="logo-jong">jong</span><span class="logo-vandaag">vandaag</span><span class="logo-dot"></span><span class="adm-badge">redactie</span></a>
@@ -32,24 +33,40 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
   </nav>
 </header>
 <main class="adm-main">${body}</main>
-<script src="/static/js/admin.js" defer></script>
+<script src="/static/js/admin.js?v=${ASSET_V}" defer></script>
 </body></html>`;
 }
 
 const sourceOf = (a) => (a.source_item_id ? db.prepare("SELECT * FROM source_items WHERE id = ?").get(a.source_item_id) : null);
 
 /** Lijst keuren: 25 tot 100 artikelen per pagina; per artikel ✓ online, ✗ weg of later. */
-export function listReview(items, { total = 0, f = {}, months = [] } = {}) {
-  const sel = (name, value, label, cur) => html`<option value="${value}"${String(cur || "") === String(value) ? raw(" selected") : ""}>${label}</option>`;
+const MAANDEN = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+
+export function listReview(items, { total = 0, f = {}, months = [], cats = {}, kinds = {} } = {}) {
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+  // Link met één filter aangepast (en terug naar de eerste pagina)
+  const link = (change) => "/redactie/lijst?" + new URLSearchParams(Object.entries({ ...f, ...change }).filter(([, v]) => v)).toString();
+  const chip = (on, href, label, n = null) => html`<a class="fchip${on ? " on" : ""}" href="${href}">${label}${n != null ? html`<b>${n}</b>` : ""}</a>`;
   const body = html`
   <h1>Lijst keuren</h1>
-  <form method="get" class="lr-filter">
-    <label>Soort<select name="soort" onchange="this.form.submit()">${sel("soort", "", "Alles", f.soort)}${sel("soort", "vers", "Vers nieuws", f.soort)}${sel("soort", "archief", "Archief", f.soort)}</select></label>
-    <label>Rubriek<select name="rubriek" onchange="this.form.submit()">${sel("rubriek", "", "Alle rubrieken", f.rubriek)}${Object.entries(CATEGORIES).map(([k, c]) => sel("rubriek", k, c.long, f.rubriek))}</select></label>
-    <label>Maand<select name="maand" onchange="this.form.submit()">${sel("maand", "", "Alle maanden", f.maand)}${months.map((m) => sel("maand", m, m, f.maand))}</select></label>
-    <label>Per pagina<select name="per" onchange="this.form.submit()">${[25, 50, 100].map((n) => sel("per", n, n, f.per || 50))}</select></label>
-  </form>
+  <div class="lr-filters">
+    <div class="frow"><span class="flabel">Soort</span>
+      ${chip(!f.soort, link({ soort: "", maand: "" }), "Alles", (kinds.vers || 0) + (kinds.archief || 0))}
+      ${chip(f.soort === "vers", link({ soort: "vers", maand: "" }), "🔴 Vers nieuws", kinds.vers || 0)}
+      ${chip(f.soort === "archief", link({ soort: "archief", maand: "" }), "🗂️ Archief", kinds.archief || 0)}
+    </div>
+    <div class="frow"><span class="flabel">Rubriek</span><div class="fscroll">
+      ${chip(!f.rubriek, link({ rubriek: "" }), "Alle")}
+      ${Object.entries(CATEGORIES).filter(([k]) => cats[k]).map(([k, c]) => chip(f.rubriek === k, link({ rubriek: k }), `${c.emoji} ${c.label}`, cats[k]))}
+    </div></div>
+    <div class="frow"><span class="flabel">Maand</span><div class="fscroll">
+      ${chip(!f.maand, link({ maand: "" }), "Alle")}
+      ${months.map(({ m, n }) => chip(f.maand === m, link({ maand: m }), `${MAANDEN[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`, n))}
+    </div></div>
+    <div class="frow"><span class="flabel">Per pagina</span>
+      ${[25, 50, 100].map((n) => chip((f.per || 50) === n, link({ per: n }), String(n)))}
+    </div>
+  </div>
   <p class="adm-help"><strong>${total}</strong> te keuren in deze selectie. Lees per artikel de kop en intro (klik op "hele tekst" bij twijfel). Alles staat op ✓; zet wat niet klopt op ✗ en druk onderaan op de knop. Goedgekeurd gaat direct online, zonder AI-label, onder jouw verantwoordelijkheid.</p>
   ${items.length ? html`
   <form method="post" action="/redactie/lijst?${qs}" class="lr">

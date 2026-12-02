@@ -56,9 +56,6 @@ body.admin { background: var(--bg); }
 .quick-live { background: #FFF3C4; color: #4A3B00; border: 2px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; font-size: 15px; }
 
 /* Lijst keuren */
-.lr-filter { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 12px; }
-.lr-filter label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 14px; }
-.lr-filter select { padding: 8px 10px; border: 2px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px; }
 .lr-tools { display: flex; gap: 8px; margin-bottom: 10px; }
 .lr-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 12px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); margin-bottom: 10px; }
 .lr-row img { width: 120px; height: 78px; object-fit: cover; border-radius: 8px; border: 2px solid var(--line); }
@@ -81,3 +78,15 @@ body.admin { background: var(--bg); }
 .quick-keys { max-width: 720px; margin: -90px auto 100px; color: var(--muted); font-size: 13px; }
 .quick-keys kbd { border: 1.5px solid var(--line); border-radius: 5px; padding: 1px 6px; font: 700 12px/1.4 var(--text); }
 @media (max-width: 800px) { .quick-keys { display: none; } }
+
+.lr-filters { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; padding: 14px; background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); }
+.frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.flabel { flex: none; width: 84px; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.fscroll { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; padding: 2px 0; }
+.fscroll::-webkit-scrollbar { display: none; }
+.fchip { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 2px solid var(--soft-line); border-radius: 999px; text-decoration: none; font-weight: 700; font-size: 14px; background: var(--bg); white-space: nowrap; }
+.fchip:hover { border-color: var(--line); }
+.fchip b { font-size: 11px; background: var(--soft-line); color: var(--ink); border-radius: 999px; padding: 1px 7px; }
+.fchip.on { background: var(--ink); color: var(--bg); border-color: var(--line); }
+.fchip.on b { background: var(--accent); color: #fff; }
+@media (max-width: 640px) { .flabel { width: 100%; } }

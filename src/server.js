@@ -31,7 +31,13 @@ app.use((req, res, next) => {
   next();
 });
 
-const STATIC_OPTS = { maxAge: "7d", immutable: false };
+const STATIC_OPTS = {
+  maxAge: "7d",
+  setHeaders(res, file) {
+    // CSS en JS hebben een versienummer in de link; zonder dat nummer maar kort bewaren
+    if (/\.(css|js)$/.test(file) && !res.req.query.v) res.set("Cache-Control", "public, max-age=300");
+  },
+};
 app.use("/static", express.static(path.join(ROOT, "public"), STATIC_OPTS));
 app.use("/media", express.static(config.mediaDir, { maxAge: "30d", immutable: true }));
 
@@ -154,16 +160,35 @@ function safeEq(a, b) {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
+// Beveiligingscode voor redactieformulieren (tegen formulieren van andere sites), geldig vandaag en gisteren
+function formToken(user, daysAgo = 0) {
+  const day = Math.floor(Date.now() / 86400000) - daysAgo;
+  return crypto.createHmac("sha256", config.adminPassword).update(`${user}:${day}`).digest("hex").slice(0, 32);
+}
+function validFormToken(user, t) {
+  return typeof t === "string" && (safeEq(t, formToken(user)) || safeEq(t, formToken(user, 1)));
+}
+/** Redactiepagina versturen, met de beveiligingscode in elk formulier. */
+function sendAdmin(req, res, page) {
+  const token = formToken(req.editor);
+  res.type("html").send(String(page).replace(/<form([^>]*method="post"[^>]*)>/g, `<form$1><input type="hidden" name="_t" value="${token}">`));
+}
+function forbidden(res) {
+  res.status(403).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font:18px system-ui;padding:24px;max-width:560px"><h1>Even opnieuw</h1><p>Dit formulier is verlopen of kwam niet van de site. Ga terug, ververs de pagina (F5) en probeer het opnieuw.</p><p><a href="/redactie/snel">Naar Snel keuren</a></p>`);
+}
+
 function auth(req, res, next) {
   if (!config.adminPassword) return res.status(503).type("html").send(A.setupNeeded());
   const [type, val] = String(req.get("authorization") || "").split(" ");
   if (type === "Basic" && val) {
     const [u, ...rest] = Buffer.from(val, "base64").toString().split(":");
     if (safeEq(u, config.adminUser) && safeEq(rest.join(":"), config.adminPassword)) {
-      // Formulieren alleen vanaf onze eigen site accepteren
-      if (req.method === "POST") {
+      // Formulieren alleen vanaf onze eigen site: geldige beveiligingscode, of anders dezelfde herkomst
+      if (req.method === "POST" && !validFormToken(u, req.body?._t)) {
         const origin = req.get("origin") || req.get("referer") || "";
-        try { if (origin && new URL(origin).host !== req.get("host")) return res.status(403).send("Ongeldige herkomst"); } catch { return res.status(403).send("Ongeldige herkomst"); }
+        let sameSite = false;
+        try { sameSite = !!origin && origin !== "null" && new URL(origin).host === req.get("host"); } catch { sameSite = false; }
+        if (!sameSite) { console.log(`redactie: formulier geweigerd (herkomst ${origin || "leeg"})`); return forbidden(res); }
       }
       req.editor = u;
       res.set("Cache-Control", "no-store");
@@ -176,12 +201,12 @@ app.use("/redactie", auth);
 
 app.get("/redactie", (req, res) => {
   const status = ["review", "published", "rejected", "archief"].includes(req.query.status) ? req.query.status : "review";
-  res.type("html").send(A.list(status, pageNum(req)));
+  sendAdmin(req, res, A.list(status, pageNum(req)));
 });
 app.get("/redactie/artikel/:id", (req, res, next) => {
   const a = DB.articleById(Number(req.params.id));
   if (!a) return next();
-  res.type("html").send(A.edit(a, { saved: req.query.ok === "1" }));
+  sendAdmin(req, res, A.edit(a, { saved: req.query.ok === "1" }));
 });
 app.get("/redactie/voorbeeld/:id", (req, res, next) => {
   const a = DB.articleById(Number(req.params.id));
@@ -252,8 +277,12 @@ app.get("/redactie/lijst", (req, res) => {
   const { f, sql, args } = listFilter(req.query);
   const items = db.prepare(`SELECT * FROM articles WHERE ${sql} ORDER BY archive ASC, COALESCE(news_date, created_at) DESC LIMIT ?`).all(...args, f.per);
   const total = db.prepare(`SELECT COUNT(*) n FROM articles WHERE ${sql}`).get(...args).n;
-  const months = db.prepare(`SELECT DISTINCT substr(COALESCE(news_date, created_at), 1, 7) m FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) ORDER BY m DESC`).all().map((r) => r.m);
-  res.type("html").send(A.listReview(items, { total, f, months }));
+  // Aantallen per maand en rubriek (binnen de gekozen soort), voor de filterknoppen
+  const base = "(status = 'review' OR (status = 'published' AND ai_label = 1))" + (f.soort === "vers" ? " AND archive = 0" : f.soort === "archief" ? " AND archive = 1" : "");
+  const months = db.prepare(`SELECT substr(COALESCE(news_date, created_at), 1, 7) m, COUNT(*) n FROM articles WHERE ${base} GROUP BY m ORDER BY m DESC`).all();
+  const cats = Object.fromEntries(db.prepare(`SELECT category c, COUNT(*) n FROM articles WHERE ${base} GROUP BY category`).all().map((r) => [r.c, r.n]));
+  const kinds = Object.fromEntries(db.prepare("SELECT archive a, COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) GROUP BY archive").all().map((r) => [r.a ? "archief" : "vers", r.n]));
+  sendAdmin(req, res, A.listReview(items, { total, f, months, cats, kinds }));
 });
 app.post("/redactie/lijst", (req, res) => {
   const now = new Date().toISOString();
@@ -284,7 +313,7 @@ app.get("/redactie/snel", (req, res) => {
   const pick = a && (a.status === "review" || (a.status === "published" && a.ai_label)) ? a : nextForReview(skip);
   const left = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
   const leftArchive = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 1").get().n;
-  res.type("html").send(A.quick(pick, { left, leftArchive, skip: skip.join(",") }));
+  sendAdmin(req, res, A.quick(pick, { left, leftArchive, skip: skip.join(",") }));
 });
 app.post("/redactie/snel/:id", (req, res) => {
   const id = Number(req.params.id);
@@ -306,14 +335,14 @@ app.post("/redactie/snel/:id", (req, res) => {
   res.redirect(303, `/redactie/snel${skip.length ? `?skip=${skip.join(",")}` : ""}`);
 });
 
-app.get("/redactie/tips", (req, res) => res.type("html").send(A.tips()));
+app.get("/redactie/tips", (req, res) => sendAdmin(req, res, A.tips()));
 app.post("/redactie/tips/:id", (req, res) => {
   const id = Number(req.params.id), act = req.body?.action;
   if (act === "delete") db.prepare("DELETE FROM tips WHERE id = ?").run(id);
   else db.prepare("UPDATE tips SET handled = ? WHERE id = ?").run(act === "done" ? 1 : 0, id);
   res.redirect(303, "/redactie/tips");
 });
-app.get("/redactie/status", (req, res) => res.type("html").send(A.status()));
+app.get("/redactie/status", (req, res) => sendAdmin(req, res, A.status()));
 app.post("/redactie/run", (req, res) => { setSetting("run_now", "1"); res.redirect(303, "/redactie/status"); });
 app.post("/redactie/demo-weg", (req, res) => { db.prepare("DELETE FROM articles WHERE demo = 1").run(); res.redirect(303, "/redactie/status"); });
 

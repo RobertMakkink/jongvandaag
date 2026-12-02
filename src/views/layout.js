@@ -5,7 +5,7 @@ import { CATEGORIES } from "../categories.js";
 import { provinces } from "../places.js";
 import { latest } from "../db.js";
 
-const ASSET_V = Date.now().toString(36); // cache-buster per herstart
+export const ASSET_V = Date.now().toString(36); // cache-buster per herstart
 
 export function layout({ title, description = config.tagline, canonical = "/", body, image = null, type = "website", noindex = false, jsonld = null, feed = null, head = "", active = null }) {
   const fullTitle = title ? `${title} | ${config.siteName}` : `${config.siteName}: ${config.tagline}`;
