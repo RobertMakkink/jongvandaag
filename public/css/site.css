@@ -408,3 +408,29 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .live-banner-go { margin-left: auto; font-weight: 700; color: #E8102E; }
 .btn-whatsapp { background: #25D366; color: #08311A; }
 .tip-box .btn-whatsapp { margin-left: 6px; }
+
+/* Voorpagina: rubriektegels en doorklikken */
+.cat-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.cat-tile { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); text-decoration: none; color: var(--ink); box-shadow: var(--shadow-sm); border-top: 8px solid var(--c); transition: transform .12s; }
+.cat-tile:hover { transform: translateY(-2px); }
+.cat-tile-top { display: flex; align-items: center; gap: 8px; }
+.cat-tile-emoji { font-size: 22px; }
+.cat-tile-top b { font-size: 17px; }
+.cat-tile-n { margin-left: auto; font-size: 12px; font-weight: 800; background: var(--c); color: #fff; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.cat-tile-head { font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cat-tile-go { margin-top: auto; font-size: 14px; font-weight: 800; color: var(--muted); }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+@media (max-width: 900px) { .grid-3 { grid-template-columns: 1fr; } }
+.rail-more { display: inline-block; margin-top: 12px; font-weight: 800; text-decoration: none; border-bottom: 3px solid var(--c); }
+.all-news-cta a { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 18px 20px; margin: 28px 0; border: 2px solid var(--line); border-radius: var(--radius); background: var(--ink); color: var(--bg); text-decoration: none; font-size: 18px; }
+.hero-side .btn-block { margin-top: 10px; }
+/* Net binnen */
+.day-sep { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 8px; border-bottom: 2px solid var(--soft-line); padding-bottom: 6px; }
+.cat-filter, .prov-filter { margin: 10px 0 18px; }
+.chip b { margin-left: 6px; font-size: 11px; background: var(--soft-line); border-radius: 999px; padding: 1px 7px; }
+.chip.on { background: var(--ink); color: var(--bg); }
+/* Rubriekpagina */
+.cat-today { font-weight: 800; margin: 10px 0 0; }
+.cat-layout { display: grid; grid-template-columns: 1fr 300px; gap: 28px; align-items: start; }
+@media (max-width: 900px) { .cat-layout { grid-template-columns: 1fr; } }
+.trending-small li a { font-size: 15px; }

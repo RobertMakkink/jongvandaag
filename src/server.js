@@ -95,7 +95,12 @@ const send = (res, page, status = 200, maxAge = 60) => {
 const pageNum = (req) => Math.max(1, Math.min(500, parseInt(req.query.pagina, 10) || 1));
 
 // ---------- Publiek ----------
-app.get("/", (req, res) => send(res, V.home(pageNum(req))));
+app.get("/", (req, res) => {
+  // Oude paginanummers van de voorpagina: al het nieuws staat nu op /net-binnen
+  if (pageNum(req) > 1) return res.redirect(301, `/net-binnen?pagina=${pageNum(req)}`);
+  send(res, V.home());
+});
+app.get("/net-binnen", (req, res) => send(res, V.latestPage(pageNum(req)), 200, 60));
 
 app.get("/nieuws/:slug", (req, res, next) => {
   const a = DB.articleBySlug(req.params.slug);
@@ -173,7 +178,8 @@ const CAT_ALIASES = { nederland: "binnenland", buitenland: "internationaal", sch
 app.get("/rubriek/:key", (req, res, next) => {
   if (CAT_ALIASES[req.params.key]) return res.redirect(301, `/rubriek/${CAT_ALIASES[req.params.key]}`);
   if (!CATEGORIES[req.params.key]) return next();
-  send(res, V.category(req.params.key, pageNum(req)));
+  const prov = req.query.provincie ? String(req.query.provincie).toLowerCase().replace(/[^a-z0-9-]/g, "") : null;
+  send(res, V.category(req.params.key, pageNum(req), prov));
 });
 
 app.get("/zoeken", (req, res) => send(res, V.searchPage(req.query.q), 200, 30));
@@ -255,7 +261,7 @@ app.get("/sitemap.xml", (req, res) => {
   xml(res, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${maps.map((m) => `<sitemap><loc>${config.siteUrl}/sitemap-${m}.xml</loc><lastmod>${now}</lastmod></sitemap>`).join("")}</sitemapindex>`);
 });
 app.get("/sitemap-pages.xml", (req, res) => {
-  const urls = ["/", "/plaatsen", "/archief", "/over-ons", "/colofon", ...Object.keys(CATEGORIES).map((k) => `/rubriek/${k}`)].map((p) => urlTag(config.siteUrl + p));
+  const urls = ["/", "/net-binnen", "/plaatsen", "/archief", "/over-ons", "/colofon", ...Object.keys(CATEGORIES).map((k) => `/rubriek/${k}`)].map((p) => urlTag(config.siteUrl + p));
   xml(res, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`);
 });
 app.get("/sitemap-plaatsen.xml", (req, res) => {

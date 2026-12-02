@@ -140,6 +140,36 @@ export function latest({ limit = 20, offset = 0, category = null, excludeIds = [
   return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${arch} ${ex} ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(limit, offset);
 }
 
+/** Begin van vandaag (Nederlandse tijd) als ISO-tijd. */
+export function startOfToday() {
+  const now = new Date();
+  const day = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  const offset = now.toLocaleString("en-US", { timeZone: "Europe/Amsterdam", timeZoneName: "shortOffset" }).match(/GMT([+-]\d+)/)?.[1] || "+1";
+  return new Date(`${day}T00:00:00${offset.startsWith("-") ? "-" : "+"}${String(Math.abs(Number(offset))).padStart(2, "0")}:00`).toISOString();
+}
+/** Aantal nieuwe artikelen vandaag, per rubriek (en totaal). */
+export function todayCounts() {
+  const rows = db.prepare(`SELECT a.category c, COUNT(*) n FROM articles a WHERE ${PUB} AND a.archive = 0 AND a.published_at >= ? GROUP BY a.category`).all(startOfToday());
+  const out = Object.fromEntries(rows.map((r) => [r.c, r.n]));
+  out._total = rows.reduce((s, r) => s + r.n, 0);
+  return out;
+}
+/** Meest gelezen in een rubriek (laatste dagen). */
+export function topInCategory(category, { days = 7, limit = 5 } = {}) {
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.archive = 0 AND a.category = ? AND a.published_at >= ? AND a.views > 0 ORDER BY a.views DESC LIMIT ?`)
+    .all(category, new Date(Date.now() - days * 86400_000).toISOString(), limit);
+}
+/** Artikelen in een rubriek in één provincie (via de plaatsen van het artikel). */
+export function byCategoryProvince(category, provinceId, { limit = 20, offset = 0 } = {}) {
+  return db.prepare(`SELECT DISTINCT a.* FROM articles a JOIN article_places ap ON ap.article_id = a.id
+    WHERE ${PUB} AND a.category = ? AND ap.place_id = ? ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(category, provinceId, limit, offset);
+}
+/** Per provincie: hoeveel artikelen in deze rubriek (laatste 30 dagen). */
+export function provinceCountsForCategory(category) {
+  return new Map(db.prepare(`SELECT ap.place_id id, COUNT(DISTINCT a.id) n FROM articles a JOIN article_places ap ON ap.article_id = a.id
+    WHERE ${PUB} AND a.category = ? AND a.published_at >= ? AND ap.place_id LIKE 'p%' GROUP BY ap.place_id`).all(category, new Date(Date.now() - 30 * 86400_000).toISOString()).map((r) => [r.id, r.n]));
+}
+
 /** Groot nieuws: artikelen die op de meeste andere nieuwssites staan (hitte uit de radar). */
 export function biggest({ hours = 12, minHeat = 2, limit = 3 } = {}) {
   const since = new Date(Date.now() - hours * 3600_000).toISOString();

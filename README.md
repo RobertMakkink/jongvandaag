@@ -488,3 +488,9 @@ Bij elk radarbericht dat wij nog niet hebben staat de knop **🤖 Schrijf nu met
 3. Geen officiële bron gevonden? Dan staat dat bij het bericht. Zelf checken (bellen of mailen), of later nog eens proberen.
 
 Het artikel komt bovenaan Snel keuren en je krijgt de melding met ✓ Online. Kosten: ongeveer 10 tot 50 cent per keer.
+
+## Meer en sneller plaatsen
+
+Standaard (aan te passen in `.env`): 200 artikelen op de eerste dag, elke dag 25 meer, tot maximaal 1000 per dag. Snelle bronnen worden elke minuut gecheckt, de rest elke 5 minuten, en er worden 6 artikelen tegelijk geschreven. Een artikel kost met Opus ongeveer 2 tot 5 cent; bij 1000 per dag is dat 20 tot 50 dollar per dag. Zet `MAX_PER_DAY` lager als je dat te veel vindt. Nog sneller schrijven kan met `AI_SPEED=fast` (ongeveer 2,5 keer sneller, dubbele prijs).
+
+De voorpagina laat niet alles zien: het grootste nieuws, een korte "Net binnen", en per rubriek een tegel ("23 vandaag") en drie verhalen. Al het nieuws op volgorde staat op /net-binnen; per onderwerp op de rubriekpagina's, met filter per provincie en "meest gelezen deze week".

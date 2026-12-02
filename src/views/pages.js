@@ -23,30 +23,30 @@ const PER_PAGE = 20;
 const POPULAR = ["amsterdam", "rotterdam", "den-haag", "utrecht", "eindhoven", "groningen", "tilburg", "almere", "breda", "nijmegen", "zwolle", "leeuwarden", "maastricht", "lelystad", "enschede", "arnhem"];
 
 // ---------- Voorpagina ----------
-export function home(page = 1) {
+// De voorpagina is een etalage: het grootste nieuws, een korte "Net binnen", en per rubriek een tegel en
+// een paar verhalen met een duidelijke reden om door te klikken ("23 berichten vandaag"). Al het nieuws op
+// volgorde staat op /net-binnen; per onderwerp op de rubriekpagina's.
+export function home() {
   const counts = DB.placeCounts();
-  if (page > 1) {
-    const items = DB.latest({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE });
-    return layout({
-      title: `Nieuws, pagina ${page}`, canonical: `/?pagina=${page}`, active: "home",
-      body: html`<div class="wrap">${sectionHead("Al het nieuws")}<div class="rows">${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>${pager("/", page, items.length > PER_PAGE)}</div>`,
-    });
-  }
-  const top = DB.latest({ limit: 9 });
+  const today = DB.todayCounts();
+  const top = DB.latest({ limit: 12 });
   // Hoofdverhaal: het verhaal dat nu op de meeste nieuwssites staat (laatste 12 uur), anders het nieuwste mét foto
   const big = DB.biggest({ hours: 12, minHeat: 2, limit: 3 });
   let lead = big[0] || null;
   if (!lead) { const leadIdx = Math.max(0, top.slice(0, 4).findIndex((a) => a.image)); lead = top[leadIdx]; }
-  // "Net binnen": groot nieuws eerst, daarna de rest op tijd
-  const side = [...big.slice(1), ...top].filter((a, i, arr) => a && a.id !== lead?.id && arr.findIndex((x) => x.id === a.id) === i).slice(0, 8);
+  // "Net binnen": groot nieuws eerst, daarna de rest op tijd (kort: de rest staat op /net-binnen)
+  const side = [...big.slice(1), ...top].filter((a, i, arr) => a && a.id !== lead?.id && arr.findIndex((x) => x.id === a.id) === i).slice(0, 7);
   const used = [lead, ...side].filter(Boolean).map((a) => a.id);
   const trending = DB.trending(5);
-  const rails = Object.keys(CATEGORIES)
-    .map((k) => [k, DB.latest({ limit: 4, category: k, excludeIds: used, includeArchive: true })])
-    .filter(([, list]) => list.length >= 2)
-    .sort((a, b) => (b[1][0].published_at > a[1][0].published_at ? 1 : -1))
-    .slice(0, 5);
-  const more = DB.latest({ limit: 12, offset: 9 });
+  // Rubriektegels: rubrieken met het meeste nieuws vandaag eerst, met de nieuwste kop
+  const tiles = Object.keys(CATEGORIES)
+    .map((k) => ({ k, n: today[k] || 0, newest: DB.latest({ limit: 1, category: k })[0] }))
+    .filter((t) => t.newest)
+    .sort((a, b) => b.n - a.n || (b.newest.published_at > a.newest.published_at ? 1 : -1));
+  // Per rubriek drie verhalen (de rubrieken met het meeste nieuws vandaag)
+  const rails = tiles.slice(0, 5)
+    .map((t) => [t.k, DB.latest({ limit: 3, category: t.k, excludeIds: used })])
+    .filter(([, list]) => list.length >= 2);
 
   const lives = LIVE.openLiveblogs();
   const body = !lead
@@ -58,10 +58,31 @@ ${lives.length ? html`<section class="wrap live-banner">${lives.map((l) => html`
   <aside class="hero-side" aria-label="Net binnen">
     <h2 class="side-title"><span class="pulse"></span>Net binnen</h2>
     <ol class="minis">${side.map((a) => card(a, "mini"))}</ol>
+    <a class="btn btn-ghost btn-block" href="/net-binnen">Al het nieuws van vandaag${today._total ? ` (${today._total})` : ""} →</a>
   </aside>
 </section>
 
 <section class="wrap myplace" data-myplace hidden aria-live="polite"></section>
+
+<section class="wrap">
+  ${sectionHead("Kies je onderwerp", { kicker: "📚" })}
+  <div class="cat-tiles">${tiles.map((t) => html`<a class="cat-tile" href="/rubriek/${t.k}" style="--c:${cat(t.k).color}">
+    <span class="cat-tile-top"><span class="cat-tile-emoji" aria-hidden="true">${cat(t.k).emoji}</span><b>${cat(t.k).label}</b>${t.n ? html`<span class="cat-tile-n">${t.n} vandaag</span>` : ""}</span>
+    <span class="cat-tile-head">${t.newest.title}</span>
+    <span class="cat-tile-go">Alles over ${cat(t.k).label.toLowerCase()} →</span>
+  </a>`)}</div>
+</section>
+
+${trending.length >= 3 ? html`<section class="wrap">
+  ${sectionHead("Wordt nu veel gelezen", { kicker: "🔥" })}
+  <ol class="trending">${trending.map((a, i) => html`<li><span class="trend-n">${i + 1}</span><div><a href="/nieuws/${a.slug}">${a.title}</a><div class="meta">${sticker(a.category)}${time(a)}</div></div></li>`)}</ol>
+</section>` : ""}
+
+${rails.map(([k, list]) => html`<section class="wrap rail">
+  ${sectionHead(cat(k).long, { href: `/rubriek/${k}`, color: cat(k).color, kicker: cat(k).emoji })}
+  <div class="grid grid-3">${list.map((a) => card(a))}</div>
+  <a class="rail-more" href="/rubriek/${k}" style="--c:${cat(k).color}">${today[k] ? `${today[k]} ${today[k] === 1 ? "bericht" : "berichten"} vandaag in ${cat(k).label}` : `Meer ${cat(k).label.toLowerCase()}`} →</a>
+</section>`)}
 
 <section class="band band-map">
   <div class="wrap map-grid">
@@ -81,21 +102,9 @@ ${lives.length ? html`<section class="wrap live-banner">${lives.map((l) => html`
   </div>
 </section>
 
-${trending.length >= 3 ? html`<section class="wrap">
-  ${sectionHead("Wordt nu veel gelezen", { kicker: "🔥" })}
-  <ol class="trending">${trending.map((a, i) => html`<li><span class="trend-n">${i + 1}</span><div><a href="/nieuws/${a.slug}">${a.title}</a><div class="meta">${sticker(a.category)}${time(a)}</div></div></li>`)}</ol>
-</section>` : ""}
-
-${rails.map(([k, list]) => html`<section class="wrap rail">
-  ${sectionHead(cat(k).long, { href: `/rubriek/${k}`, color: cat(k).color, kicker: cat(k).emoji })}
-  <div class="grid grid-4">${list.map((a) => card(a))}</div>
-</section>`)}
-
-${more.length ? html`<section class="wrap">
-  ${sectionHead("Meer nieuws")}
-  <div class="rows">${more.map((a) => card(a, "row"))}</div>
-  ${pager("/", 1, true)}
-</section>` : ""}
+<section class="wrap all-news-cta">
+  <a href="/net-binnen"><b>Al het nieuws op volgorde</b><span>${today._total ? `${today._total} berichten vandaag` : "Het nieuwste eerst"} →</span></a>
+</section>
 `;
   return layout({
     canonical: "/", body, active: "home",
@@ -106,6 +115,33 @@ ${more.length ? html`<section class="wrap">
       orgJsonld(),
     ],
   });
+}
+
+// ---------- Net binnen: al het nieuws op volgorde ----------
+const dayLabel = (iso) => {
+  const d = new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  const t = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  const y = new Date(Date.now() - 86400_000).toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  return d === t ? "Vandaag" : d === y ? "Gisteren" : new Date(iso).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "long", day: "numeric", month: "long" });
+};
+export function latestPage(page = 1) {
+  const items = DB.latest({ limit: PER_PAGE * 2 + 1, offset: (page - 1) * PER_PAGE * 2 });
+  const shown = items.slice(0, PER_PAGE * 2);
+  const today = DB.todayCounts();
+  let lastDay = null;
+  const body = html`<div class="wrap">
+  <h1 class="big-h">Net binnen</h1>
+  <p class="lead-p">Al het nieuws op volgorde, het nieuwste eerst.${today._total ? ` Vandaag al ${today._total} berichten.` : ""}</p>
+  <nav class="chips cat-filter" aria-label="Kies een rubriek">${Object.entries(CATEGORIES).filter(([k]) => today[k]).map(([k, c]) => html`<a class="chip" href="/rubriek/${k}">${c.emoji} ${c.label} <b>${today[k]}</b></a>`)}</nav>
+  <div class="rows">${shown.map((a) => {
+    const d = dayLabel(a.news_date || a.published_at);
+    const head = d !== lastDay ? html`<h2 class="day-sep">${d}</h2>` : "";
+    lastDay = d;
+    return html`${head}${card(a, "row")}`;
+  })}</div>
+  ${pager("/net-binnen", page, items.length > PER_PAGE * 2)}
+</div>`;
+  return layout({ title: page > 1 ? `Net binnen, pagina ${page}` : "Net binnen: al het nieuws van vandaag", description: "Al het nieuws van JongVandaag op volgorde, het nieuwste eerst.", canonical: page > 1 ? `/net-binnen?pagina=${page}` : "/net-binnen", body, active: "home" });
 }
 
 function emptyHome() {
@@ -354,23 +390,40 @@ export function choosePlace(slug, list) {
 }
 
 // ---------- Rubriek ----------
-export function category(key, page = 1) {
+export function category(key, page = 1, provinceSlug = null) {
   const c = cat(key);
-  const items = DB.latest({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE, category: key, includeArchive: true });
+  const prov = provinceSlug ? P.bySlug.get(provinceSlug) : null;
+  const items = prov && prov.type === "provincie"
+    ? DB.byCategoryProvince(key, prov.id, { limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE })
+    : DB.latest({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE, category: key, includeArchive: true });
+  const today = DB.todayCounts()[key] || 0;
+  const pc = DB.provinceCountsForCategory(key);
+  const top = page === 1 && !prov ? DB.topInCategory(key, { days: 7, limit: 5 }) : [];
+  const base = `/rubriek/${key}${prov ? `?provincie=${prov.slug}` : ""}`;
   const body = html`
 <section class="cat-hero" style="--c:${c.color}"><div class="wrap">
-  <p class="cat-emoji" aria-hidden="true">${c.emoji}</p><h1 class="big-h">${c.long}</h1>
+  <p class="cat-emoji" aria-hidden="true">${c.emoji}</p><h1 class="big-h">${c.long}${prov ? ` in ${prov.name}` : ""}</h1>
   ${c.hint ? html`<p class="cat-hint">${c.hint.charAt(0).toUpperCase() + c.hint.slice(1)}.</p>` : ""}
+  ${today ? html`<p class="cat-today">🔴 ${today} ${today === 1 ? "nieuw bericht" : "nieuwe berichten"} vandaag</p>` : ""}
 </div></section>
 <div class="wrap">
-  ${items.length ? html`${page === 1 && items.length > 4 ? html`<div class="grid grid-2 cat-top">${items.slice(0, 2).map((a) => card(a, "big"))}</div>` : ""}
-  <div class="rows">${items.slice(page === 1 && items.length > 4 ? 2 : 0, PER_PAGE).map((a) => card(a, "row"))}</div>
-  ${pager(`/rubriek/${key}`, page, items.length > PER_PAGE)}` : html`<div class="empty"><p class="empty-emoji">${c.emoji}</p><h2>Nog niks in ${c.long}</h2><p>Kom snel terug.</p></div>`}
+  <nav class="chips prov-filter" aria-label="Filter op provincie">
+    <a class="chip${prov ? "" : " on"}" href="/rubriek/${key}">Heel Nederland</a>
+    ${P.provinces.filter((p) => pc.get(p.id)).map((p) => html`<a class="chip${prov?.id === p.id ? " on" : ""}" href="/rubriek/${key}?provincie=${p.slug}">${p.name} <b>${pc.get(p.id)}</b></a>`)}
+  </nav>
+  <div class="cat-layout">
+    <div>
+      ${items.length ? html`${page === 1 && !prov && items.length > 4 ? html`<div class="grid grid-2 cat-top">${items.slice(0, 2).map((a) => card(a, "big"))}</div>` : ""}
+      <div class="rows">${items.slice(page === 1 && !prov && items.length > 4 ? 2 : 0, PER_PAGE).map((a) => card(a, "row"))}</div>
+      ${pager(base, page, items.length > PER_PAGE)}` : html`<div class="empty"><p class="empty-emoji">${c.emoji}</p><h2>Nog niks in ${c.long}${prov ? ` in ${prov.name}` : ""}</h2><p><a href="/rubriek/${key}">Bekijk heel Nederland</a>.</p></div>`}
+    </div>
+    ${top.length >= 2 ? html`<aside class="cat-side"><div class="side-box"><h2>🔥 Meest gelezen deze week</h2><ol class="trending trending-small">${top.map((a, i) => html`<li><span class="trend-n">${i + 1}</span><div><a href="/nieuws/${a.slug}">${a.title}</a><div class="meta">${time(a)}</div></div></li>`)}</ol></div></aside>` : ""}
+  </div>
 </div>`;
   return layout({
-    title: `${c.long} nieuws: het laatste ${c.long.toLowerCase()}-nieuws${page > 1 ? `, pagina ${page}` : ""}`,
-    description: `Het laatste nieuws over ${c.long.toLowerCase()}${c.hint ? `: ${c.hint.split(",").slice(0, 4).join(",")}` : ""}. Kort en duidelijk, door en voor jongeren.`,
-    canonical: `/rubriek/${key}${page > 1 ? `?pagina=${page}` : ""}`, body, noindex: !items.length, active: key, feed: `/rubriek/${key}/feed.xml`,
+    title: `${c.long} nieuws${prov ? ` ${prov.name}` : ""}: het laatste ${c.long.toLowerCase()}-nieuws${page > 1 ? `, pagina ${page}` : ""}`,
+    description: `Het laatste nieuws over ${c.long.toLowerCase()}${prov ? ` in ${prov.name}` : ""}${c.hint ? `: ${c.hint.split(",").slice(0, 4).join(",")}` : ""}. Kort en duidelijk, door en voor jongeren.`,
+    canonical: `${base}${page > 1 ? `${prov ? "&" : "?"}pagina=${page}` : ""}`, body, noindex: !items.length || !!prov, active: key, feed: `/rubriek/${key}/feed.xml`,
     jsonld: [
       { "@type": "CollectionPage", url: `${config.siteUrl}/rubriek/${key}`, name: `${c.long} nieuws`, inLanguage: "nl-NL",
         ...(items.length ? { mainEntity: { "@type": "ItemList", itemListElement: items.slice(0, PER_PAGE).map((a, i) => ({ "@type": "ListItem", position: i + 1, url: `${config.siteUrl}/nieuws/${a.slug}` })) } } : {}) },
