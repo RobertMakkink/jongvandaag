@@ -9,7 +9,7 @@ import * as V from "./views/pages.js";
 import * as A from "./views/admin.js";
 import * as P from "./places.js";
 import { CATEGORIES } from "./categories.js";
-import { coverSvg, findPhoto, photoFor, setPhoto } from "./images.js";
+import { coverSvg, findPhoto, photoForArticle, setPhoto } from "./images.js";
 import { esc } from "./util.js";
 import { onPublished } from "./notify.js";
 import { imgSrc } from "./views/components.js";
@@ -386,7 +386,7 @@ app.post("/redactie/artikel/:id", async (req, res, next) => {
       // Automatisch een andere Nederlandse foto zoeken bij dit artikel
       const fresh = DB.articleById(a.id);
       const prim = DB.placesOf(a.id).find((r) => r.primary_place)?.place_id || null;
-      const photo = await photoFor(fresh, prim).catch(() => null);
+      const photo = await photoForArticle(fresh, prim).catch(() => null);
       if (photo) setPhoto(a.id, photo);
     }
   }

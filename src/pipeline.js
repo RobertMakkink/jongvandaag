@@ -118,6 +118,7 @@ export function saveArticle(a, { itemId = null, image = null, places = { ids: []
     return id;
   });
   if (archive) db.prepare("UPDATE articles SET archive = 1, news_date = ? WHERE id = ?").run(newsDate, id);
+  if (a.photo_subject) db.prepare("UPDATE articles SET photo_subject = ?, photo_search = ?, photo_place = ? WHERE id = ?").run(a.photo_subject, a.photo_search || "", a.photo_place ? 1 : 0, id);
   if (image) setPhoto(id, image);
   return id;
 }

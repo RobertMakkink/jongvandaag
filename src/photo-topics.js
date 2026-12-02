@@ -6,6 +6,22 @@
 // De volgorde telt bij gelijkspel: specifiek gaat voor algemeen.
 
 export const TOPICS = {
+  tankstation: { re: /\b(gas station|petrol station|filling station|fuel station|tankstation|benzinestation|benzinepomp|tankshop)/i, word: "tankstation", must: /tankstation|benzinestation|petrol station|filling station|gas station|tankshop/i,
+    cats: ["Petrol stations in the Netherlands"] },
+  metro: { re: /\b(metro\b|metrostation|subway|underground station|metro station)/i, word: "metrostation", must: /metro/i,
+    cats: ["Metro Amsterdam stations", "Rotterdam Metro"] },
+  motor: { re: /\b(motorcycle|motorbike|motor\b|motoren|motorclub|motorrijder|biker)/i, word: "motor", must: /motor/i,
+    cats: ["Motorcycles in the Netherlands"] },
+  speeltuin: { re: /\b(playground|speeltuin|skatepark|trapveld)/i, word: "speeltuin", must: /speeltuin|playground|skatepark/i,
+    cats: ["Playgrounds in the Netherlands"] },
+  zwembad: { re: /\b(swimming pool|zwembad)/i, word: "zwembad", must: /zwembad|swimming pool|pool/i,
+    cats: ["Swimming pools in the Netherlands"] },
+  strand: { re: /\b(beach|strand|kust\b|coast)/i, word: "strand", must: /strand|beach/i,
+    cats: ["Beaches of the Netherlands"] },
+  brug: { re: /\b(bridge|brug\b|bruggen)/i, word: "brug", must: /brug|bridge/i,
+    cats: ["Bridges in the Netherlands"] },
+  geloof: { re: /\b(church|kerk\b|kerken|mosque|moskee|synagog|religion|geloof)/i, word: "kerk", must: /kerk|church|moskee|mosque|synago/i,
+    cats: ["Mosques in the Netherlands", "Churches in the Netherlands"] },
   vuurwerk: { re: /\b(fireworks?|vuurwerk|jaarwisseling|oud en nieuw|oudejaars)/i, word: "vuurwerk", must: /vuurwerk|firework/i,
     cats: ["Fireworks in the Netherlands"] },
   brand: { re: /\b(fire\b|fires\b|firefight|firemen|brand\b|branden\b|brandje|brandweer|vlammen|uitslaand|smoke|rookontwikkel)/i, word: "brandweer", must: /brandweer|fire/i,
@@ -14,10 +30,10 @@ export const TOPICS = {
     cats: ["Ambulances in the Netherlands", "Air ambulances of the Netherlands", "Ambulance stations in the Netherlands"] },
   ongeluk: { re: /\b(crash|accident|ongeval|ongeluk|aanrijding|collision|botsing|verongelukt)/i, word: "politie", must: /politie|police|ambulance/i,
     cats: ["Police automobiles in the Netherlands", "Ambulances in the Netherlands"] },
-  trein: { re: /\b(train|trains|trein|treinen|railway|rail\b|spoor|station\b|stations\b|sprinter|intercity|ns\b|prorail|perron|platform)/i, word: "station", must: /station|trein|train|spoor|rail|\bns\b|sprinter|intercity|virm|icm|slt|flirt|icng|perron|platform/i,
+  trein: { re: /\b(train\b|trains\b|trein|treinen|railway|rail\b|spoor|(?<!(gas|petrol|police|fire|bus|metro|subway|power|radio|weather|filling|fuel|service|charging|tank|space|polling|lifeboat) )station\b|treinstation|sprinter|intercity|ns\b|prorail|perron|platform)/i, word: "station", must: /station|trein|train|spoor|rail|\bns\b|sprinter|intercity|virm|icm|slt|flirt|icng|perron|platform/i,
     cats: ["Nederlandse Spoorwegen", "Train stations in the Netherlands"] },
-  snelweg: { re: /\b(highway|motorway|snelweg|traffic|verkeer|file\b|files\b|filedruk|rijksweg|rijkswaterstaat|road\b|roads|wegwerk|asfalt|vrachtwagen|(?<!fire )truck|lorry|flitspaal|speed camera|rijbewijs|driving licen)/i, word: "snelweg", must: /snelweg|motorway|rijksweg|highway|weg\b|road/i,
-    cats: ["Motorways in the Netherlands", "Trucks in the Netherlands"] },
+  snelweg: { re: /\b(highway|motorway|snelweg|traffic|verkeer|file\b|files\b|filedruk|rijksweg|rijkswaterstaat|road\b|roads|wegwerk|asfalt|vrachtwagen|(?<!fire )truck|lorry|flitspaal|speed camera|rijbewijs|driving licen)/i, word: "snelweg", must: /snelweg|motorway|rijksweg|highway|weg\b|road|flitspaal|speed camera|traffic/i,
+    cats: ["Motorways in the Netherlands", "Speed cameras in the Netherlands", "Trucks in the Netherlands"] },
   ov: { re: /\b(bus\b|buses|busje|tram|metro|openbaar vervoer|public transport|ov\b|ov-)/i, word: "bus", must: /bus|tram|metro/i,
     cats: ["VDL buses in the Netherlands", "Bus stations in the Netherlands", "Trams in the Netherlands"] },
   fiets: { re: /\b(bike|bikes|bicycle|cycling|cyclist|fiets|e-bike|scooter|brommer|fatbike)/i, word: "fiets", must: /fiets|bicycle|bike|cycle|cycling/i,
@@ -26,7 +42,7 @@ export const TOPICS = {
     cats: ["Courthouses in the Netherlands"] },
   gevangenis: { re: /\b(prison|jail|gevangenis|penitentiair|detentie|gedetineerd|tbs)/i, word: "gevangenis", must: /gevangenis|prison|penitentiair|detention|jail|\bpi\b/i,
     cats: ["Prisons in the Netherlands"] },
-  politie: { re: /\b(police|politie|agent|arrest|aangehouden|aanhouding|verdacht|suspect|crime|criminal|misdrijf|drug|cocaine|cocaïne|hennep|cannabis|xtc|wapen|weapon|gun\b|steek|schiet|shooting|stabbing|overval|robbery|inbraak|burglar|diefstal|theft|stolen|gestolen|fraude|fraud|oplicht|scam|explosie|explosion|plofkraak|granaat|police tape|blue light|zwaailicht|moord|murder|doodgeschoten|vermist|missing|getuige|witness|opsporing)/i, word: "politie", must: /politie|police/i,
+  politie: { re: /\b(police|politie|police station|agent|arrest|aangehouden|aanhouding|verdacht|suspect|crime|criminal|misdrijf|drug|cocaine|cocaïne|hennep|cannabis|xtc|wapen|weapon|gun\b|steek|schiet|shooting|stabbing|overval|robbery|inbraak|burglar|diefstal|theft|stolen|gestolen|fraude|fraud|oplicht|scam|explosie|explosion|plofkraak|granaat|police tape|blue light|zwaailicht|moord|murder|doodgeschoten|vermist|missing|getuige|witness|opsporing)/i, word: "politie", must: /politie|police/i,
     cats: ["Police automobiles in the Netherlands", "Police vehicles of the Netherlands", "Police stations in the Netherlands"] },
   ziekenhuis: { re: /\b(hospital|ziekenhuis|zorg|health|medic|doctor|huisarts|nurse|verpleeg|patiënt|patient|ggz|vaccin|virus|griep|flu\b|ziekte|disease|apotheek|pharmacy|medicijn|medicine|ehbo)/i, word: "ziekenhuis", must: /ziekenhuis|hospital|medisch|medical|\bumc\b|gasthuis|zorg/i,
     cats: ["Hospitals in the Netherlands"] },
@@ -74,6 +90,22 @@ export const TOPICS = {
     cats: ["Sheep in the Netherlands", "Horses of the Netherlands", "Dogs of the Netherlands"] },
   nederland: { re: /\b(netherlands|nederland|dutch|holland)\b/i, word: "centrum", must: /centrum|markt|plein|square|centre|center|gracht|canal|windmill|molen|polder/i,
     cats: ["Canals in the Netherlands", "Windmills in the Netherlands", "Polders in the Netherlands"] },
+};
+
+// Korte omschrijving per onderwerp, voor de AI die het foto-onderwerp kiest
+export const TOPIC_LABELS = {
+  tankstation: "tankstation / benzinepomp", metro: "metro / metrostation", motor: "motoren, motorclubs", speeltuin: "speeltuin, skatepark",
+  zwembad: "zwembad", strand: "strand, kust", brug: "brug", geloof: "kerk, moskee, geloof", vuurwerk: "vuurwerk, jaarwisseling",
+  brand: "brandweer (brandweerwagen, kazerne)", ambulance: "ambulance, traumahelikopter", ongeluk: "verkeersongeluk (politie/ambulance op straat)",
+  trein: "trein, treinstation, spoor, NS", snelweg: "snelweg, auto's, verkeer, vrachtwagens", ov: "bus, tram, busstation",
+  fiets: "fiets, fietspad, fietsenstalling, scooter", rechtbank: "rechtbank, rechtszaak, straf", gevangenis: "gevangenis",
+  politie: "politie (politieauto, politiebureau)", ziekenhuis: "ziekenhuis, zorg", universiteit: "universiteit, hogeschool, campus",
+  school: "school, basisschool, onderwijs", woning: "huizen, woningbouw, huur", koning: "koningshuis, paleis",
+  politiek: "landelijke politiek (Binnenhof, Tweede Kamer)", gemeente: "gemeente, stadhuis, gemeenteraad", weer: "weer (wolken, sneeuw, storm)",
+  water: "dijk, rivier, kanaal, water", energie: "windmolens, zonnepanelen, energie", natuur: "natuur, bos, heide", landbouw: "boerderij, koeien, landbouw",
+  winkel: "winkel, supermarkt, markt, eten", haven: "haven, schip", vliegen: "vliegveld, vliegtuig", defensie: "leger, defensie, marechaussee",
+  geld: "geld, euro's, belasting, bank", werk: "werk, bedrijf, fabriek, magazijn", tech: "tech, internet, computers", sport: "sport, stadion",
+  cultuur: "cultuur, theater, bioscoop, bibliotheek", dieren: "dieren, paarden, honden", nederland: "algemeen Nederlands (grachten, molens, polder)",
 };
 
 // Algemene Nederlandse foto per rubriek, als het onderwerp niet te herkennen is

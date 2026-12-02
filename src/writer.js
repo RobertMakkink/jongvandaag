@@ -5,6 +5,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { config } from "./config.js";
 import { CATEGORY_KEYS, CATEGORIES } from "./categories.js";
 import { SOURCE_LABELS } from "./sources/index.js";
+import { SUBJECTS, PHOTO_GUIDE } from "./photo-ai.js";
 
 let client = null;
 function getClient() {
@@ -25,6 +26,9 @@ export const ArticleSchema = z.object({
   is_national: z.boolean().describe("true als het nieuws heel Nederland raakt en niet aan één plek gebonden is"),
   image_query: z.string().describe("Engelse zoekterm voor een passende stockfoto"),
   image_alt: z.string().describe("Nederlandse alt-tekst voor die foto"),
+  photo_subject: z.enum(SUBJECTS).describe("onderwerp van de Nederlandse foto (zie Foto)"),
+  photo_search: z.string().describe("1-3 Nederlandse woorden: wat er letterlijk op de foto staat"),
+  photo_place: z.boolean().describe("mag er een foto van de plaats zelf bij"),
   tags: z.array(z.string()).describe("3-6 korte trefwoorden"),
 });
 
@@ -82,7 +86,11 @@ ${catList}
 - is_national: true als het nieuws heel Nederland raakt.
 - image_query: Engelse zoekterm (2-4 woorden) voor een rechtenvrije stockfoto die past bij de sfeer. Kies een voorwerp, voertuig, gebouw, dier of landschap, liefst zonder mensen in beeld en zonder merken, bijv. "police car night", "dutch train station platform", "classroom students laptops", "wind turbines field". Nooit een slachtoffer, kind of lijk; bij geweld liever iets als "police tape night" of "blue police lights".
 - image_alt: korte Nederlandse beschrijving van zo'n foto.
-- tags: 3-6 korte Nederlandse trefwoorden in kleine letters.`;
+- tags: 3-6 korte Nederlandse trefwoorden in kleine letters.
+- photo_subject, photo_search, photo_place: zie hieronder.
+
+## Foto
+${PHOTO_GUIDE.replace("Kies drie dingen:", "Vul photo_subject, photo_search en photo_place zo in:").replace("1. subject:", "1. photo_subject:").replace("2. search:", "2. photo_search:").replace("3. place_photo:", "3. photo_place:")}`;
 
 /**
  * @returns {Promise<{ok:true, article: z.infer<typeof ArticleSchema>, usage:any} | {ok:false, reason:string, retry:boolean}>}

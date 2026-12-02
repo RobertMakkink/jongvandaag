@@ -91,6 +91,10 @@ if (!cols.has("news_date")) db.exec("ALTER TABLE articles ADD COLUMN news_date T
 if (!cols.has("image_credit")) db.exec("ALTER TABLE articles ADD COLUMN image_credit TEXT");
 if (!cols.has("image_credit_url")) db.exec("ALTER TABLE articles ADD COLUMN image_credit_url TEXT");
 if (!cols.has("image_v")) db.exec("ALTER TABLE articles ADD COLUMN image_v INTEGER NOT NULL DEFAULT 0");
+// Wat moet er op de foto? (gekozen door de AI: onderwerp, Nederlandse zoekterm, mag de plaats zelf erop)
+if (!cols.has("photo_subject")) db.exec("ALTER TABLE articles ADD COLUMN photo_subject TEXT");
+if (!cols.has("photo_search")) db.exec("ALTER TABLE articles ADD COLUMN photo_search TEXT");
+if (!cols.has("photo_place")) db.exec("ALTER TABLE articles ADD COLUMN photo_place INTEGER");
 db.exec("CREATE INDEX IF NOT EXISTS idx_articles_news ON articles(status, archive, news_date DESC)");
 
 export function getSetting(key, dflt = null) {

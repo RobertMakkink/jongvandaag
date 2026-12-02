@@ -14,7 +14,8 @@ import { db } from "./db.js";
 import { cat } from "./categories.js";
 import sharp from "sharp";
 import { esc, sleep } from "./util.js";
-import { pickTopics } from "./photo-topics.js";
+import { pickTopics, TOPICS, CATEGORY_TOPIC } from "./photo-topics.js";
+import { choosePhotoSubject } from "./photo-ai.js";
 import { isAmbiguous, byId, resolveName } from "./places.js";
 
 const UA = { "user-agent": config.userAgent };
@@ -159,7 +160,7 @@ const wikimedia = (query) => commonsSearch(`relevance::${query}`);
 const PEOPLE_NL = /\b(mensen|kinderen|kind|jongen|jongens|meisje|meisjes|vrouw|vrouwen|heer|dame|portret|bezoekers|publiek|leerlingen|scholieren|agenten|agent|politieagent|politieagenten|brandweerman|brandweerlieden|officers?|firefighters?|soldiers?|militairen|demonstranten|passengers|reizigers|supporters|fans)\b/i;
 const INCIDENT = /\b(brand (aan|in|bij|op|te)|uitslaande|ongeval|ongeluk|aanrijding|crash|crashed|collision|accident|wreck|wrak|steekpartij|schietpartij|shooting|stabbing|explosie|explosion|plofkraak|overval|robbery|moord|murder|liquidatie|arrest|arrestatie|aanhouding|demonstratie|demonstration|protest|protesters|rellen|riots?|slachtoffers?|victims?|uitvaart|funeral|herdenking|memorials?|begrafenis|crime scene|plaats delict|fire at|fire in|fire on|burning|burnt|burned|afgebrand|uitgebrand|damage|schade|incident|calamiteit|evacuat\w*|ontruim\w*)\b/i;
 const BAD_COMMONS = new RegExp(BAD.source.replace("|1[89]\\d\\d", ""), "i"); // bouwjaren in categorieën zijn geen probleem
-const BAD_NL = /(\w*museum\w*|\bsigns?\b|\bbord(je|en)?\b|\bsticker|\bgraffiti\b|\badvert\w*|\breclame\w*|\bcellar\b|\bkelder\b|\binteri(or|eur)\b|\bceiling\b|\bplafond\b|\btoilet\w*|\bdetail\b|\bdestroyed\b|\bverwoest\w*|\bomgewaaid\w*|\bstormschade\b|\bfallen tree|\bcourtesy call\b|\bwreath\b|\bkrans\w*|\btentoonstelling\b|\bexhibition\b|\bmodel train|\bmodelspoor\w*|\bminiature\b|\btoy\b|\bspeelgoed\b|\blego\b|\bmurals?\b|\bmuurschildering\w*|\bhistoric\w*|\barchiv\w*|\barchief\w*|\bcollecti(e|on)\b|\bscan(ned)?\b|\bresidents\b|\bbewoners\b|\brescued\b|\bin memory\b|\bstandbeeld\w*|\bbuste\b|\bbeeld van\b|\bmonument voor\b)/i;
+const BAD_NL = /(\w*museum\w*|\bsigns?\b|\bbord(je|en)?\b|\bsticker|\bgraffiti\b|\badvert\w*|\breclame\w*|\bcellar\b|\bkelder\b|\binteri(or|eur)\b|\bceiling\b|\bplafond\b|\btoilet\w*|\bdetail\b|\bdestroyed\b|\bverwoest\w*|\bomgewaaid\w*|\bstormschade\b|\bfallen tree|\bcourtesy call\b|\bwreath\b|\bkrans\w*|\btentoonstelling\b|\bexhibition\b|\bmodel train|\bmodelspoor\w*|\bminiature\b|\btoy\b|\bspeelgoed\b|\blego\b|\bmurals?\b|\bmuurschildering\w*|\bhistoric\w*|\barchiv\w*|\barchief\w*|\bcollecti(e|on)\b|\bscan(ned)?\b|\bresidents\b|\bbewoners\b|\brescued\b|\bin memory\b|\bpens?\b|\bstamps?\b|\bstempels?\b|\bbadges?\b|\bpatch(es)?\b|\bmugs?\b|\bmok(ken)?\b|\bkeychain|\bsleutelhanger|\bembleem\b|\bemblem\b|\bpromotional\b|\bmerchandise\b|\buniform\b|\bsloop\b|\bdemolition\b|\bgesloopt\b|\bstandbeeld\w*|\bbuste\b|\bbeeld van\b|\bmonument voor\b)/i;
 const FOREIGN_SCRIPT = /[\u0400-\u04ff\u0590-\u06ff\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 const NOT_NL = /\b(belgi[eë]|belgium|belgian|vlaanderen|flanders|brussel|brussels|antwerpen|antwerp|wallonia|germany|deutschland|duitsland|france|frankrijk|united kingdom|england|scotland|wales|united states|usa|new york|canada|australia|south africa|zuid-afrika|norway|norge|denmark|sweden|suriname|curaçao|aruba|bonaire|sint maarten|indonesia|japan|china|russia|rusland|moscow|moskou|ukraine|oekraïne|kyiv|kiev|poland|polen|spain|spanje|italy|italië|turkey|turkije|morocco|marokko|cambodia|cambodja|international criminal court|internationaal strafhof|icc|tribunal|tribunaal)\b/i;
 const DUTCH = /\b(netherlands|nederland|dutch|holland|rijksmonument\w*|gemeentelijk\w* monument\w*|noord-holland|zuid-holland|north holland|south holland|gelderland|overijssel|drenthe|groningen|friesland|fryslân|flevoland|zeeland|noord-brabant|north brabant|limburg|utrecht)\b/i;
@@ -226,7 +227,7 @@ async function tryDownload(list) {
  * Eerst foto's die nog nooit gebruikt zijn; pas als alles al eens gebruikt is, de foto die het langst geleden gebruikt is.
  * Buitenland en tech mogen ook gewone stockfoto's krijgen.
  */
-async function findDutchPhoto({ query = "", place = null, category = "", title = "", tags = [], search = null } = {}) {
+async function findDutchPhoto({ query = "", place = null, category = "", title = "", tags = [], search = null, ai = null } = {}) {
   const intl = category === "internationaal";
   const steps = [];
   const pname = place && !isAmbiguous(place) && String(place).replace(/\s*\(.*\)$/, "").length >= 3 ? String(place).replace(/\s*\(.*\)$/, "") : null;
@@ -238,14 +239,37 @@ async function findDutchPhoto({ query = "", place = null, category = "", title =
     steps.push({ q: `relevance::${search}`, ok: (c) => relevant(c, search), intl: true });
     stockOk = true;
   } else {
-    const { topics, fallback } = pickTopics({ query, title, tags, category });
+    // Onderwerp: door de AI gekozen (nauwkeurig), anders herkend aan woorden in de kop en zoekterm
+    let topics, fallback;
+    const useAi = ai && (TOPICS[ai.subject] || ai.subject === "geen");
+    if (useAi) {
+      topics = TOPICS[ai.subject] ? [{ key: ai.subject, ...TOPICS[ai.subject] }] : [];
+      const fk = CATEGORY_TOPIC[category] ?? (intl ? null : "nederland");
+      fallback = fk && fk !== ai.subject ? { key: fk, ...TOPICS[fk] } : null;
+    } else ({ topics, fallback } = pickTopics({ query, title, tags, category }));
     if (topics.some((t) => t.anywhere)) stockOk = true;
     if (!intl) {
-      if (inPlace) for (const t of topics) steps.push({ q: `relevance::"${pname}" ${t.word}`, ok: (c) => inPlace(c) && t.must.test(`${c.title} ${c.cats}`) });
+      const txt = (c) => `${c.title} ${c.cats}`;
+      const words = useAi ? String(ai.search || "").split(/\s+/).filter((w) => w.length >= 4) : [];
+      const searchRe = words.length ? new RegExp(words.map(escRe).join("|"), "i") : null;
+      const fits = (c) => (searchRe && searchRe.test(txt(c))) || topics.some((t) => t.must.test(txt(c)));
+      // Mag er een foto van de plaats zelf bij? (niet bij misdaad of nieuws over één bedrijf/woning)
+      const placeOk = useAi ? ai.place_photo : true;
+      // Bij 112-nieuws nooit een foto van een gebouw in diezelfde plaats (behalve herkenningspunten): dat lijkt de plek van het misdrijf
+      const notHere = (c) => !(category === "112" && inPlace && inPlace(c) && !LANDMARK.test(txt(c)));
+      if (inPlace && placeOk) {
+        if (useAi && ai.search) steps.push({ q: `relevance::"${pname}" ${ai.search}`, ok: (c) => inPlace(c) && fits(c) });
+        else for (const t of topics) steps.push({ q: `relevance::"${pname}" ${t.word}`, ok: (c) => inPlace(c) && t.must.test(txt(c)) });
+      }
+      const placeOnly = { q: `relevance::intitle:"${pname}"`, ok: (c) => inPlace(c) && (category !== "112" || LANDMARK.test(txt(c))) };
+      // Door de AI goedgekeurd: de plaats zelf past goed, dus eerst een foto van de plaats
+      if (inPlace && useAi && ai.place_photo) steps.push(placeOnly);
+      // De concrete zoekterm van de AI ("tankstation", "metrostation"), alleen Nederlandse foto's
+      if (useAi && ai.search) steps.push({ q: `relevance::${ai.search}`, ok: (c) => fits(c) && notHere(c) });
       // Categorieën op volgorde van hoe goed ze passen; het onderwerp moet ook echt in titel of categorieën staan
-      const topicOk = (t) => (c) => t.must.test(`${c.title} ${c.cats}`);
+      const topicOk = (t) => (c) => t.must.test(txt(c)) && notHere(c);
       for (const t of topics) for (const k of t.cats) steps.push({ q: `create_timestamp_desc::deepcat:"${k}"`, ok: topicOk(t) }, { q: `random::deepcat:"${k}"`, ok: topicOk(t) });
-      if (inPlace) steps.push({ q: `relevance::intitle:"${pname}"`, ok: (c) => inPlace(c) && (category !== "112" || LANDMARK.test(`${c.title} ${c.cats}`)) });
+      if (inPlace && placeOk && !useAi) steps.push(placeOnly);
       if (fallback) for (const k of fallback.cats) steps.push({ q: `create_timestamp_desc::deepcat:"${k}"`, ok: topicOk(fallback) }, { q: `random::deepcat:"${k}"`, ok: topicOk(fallback) });
     } else if (query) {
       steps.push({ q: `relevance::${query}`, ok: (c) => relevant(c, query), intl: true });
@@ -305,7 +329,7 @@ const PROVIDERS = { pexels, pixabay, openverseStock, openverse, wikimedia };
  */
 export async function findPhoto(arg, fallback = null) {
   // v: welke zoeker de foto koos (2 = Nederlandse foto's, 1 = alleen stock)
-  if (arg && typeof arg === "object") { const r = await findDutchPhoto(arg); return r && { ...r, v: 2 }; }
+  if (arg && typeof arg === "object") { const r = await findDutchPhoto(arg); return r && { ...r, v: arg.ai ? 3 : 2 }; }
   const r = await findStockPhoto(arg, fallback);
   return r && { ...r, v: 1 };
 }
@@ -349,7 +373,23 @@ export function setPhoto(id, photo) {
 export function photoFor(a, primaryPlaceId = null) {
   let tags = a.tags;
   if (typeof tags === "string") { try { tags = JSON.parse(tags); } catch { tags = []; } }
-  return findPhoto({ query: a.image_query || "", place: primaryPlaceId ? byId.get(primaryPlaceId)?.name : null, category: a.category, title: a.title, tags });
+  const ai = a.photo_subject ? { subject: a.photo_subject, search: a.photo_search || "", place_photo: !!a.photo_place } : null;
+  return findPhoto({ query: a.image_query || "", place: primaryPlaceId ? byId.get(primaryPlaceId)?.name : null, category: a.category, title: a.title, tags, ai });
+}
+
+/**
+ * Foto voor een bestaand artikel: laat eerst de AI kiezen wat erop moet (als dat nog niet bekend is),
+ * bewaart die keuze, en zoekt dan de foto.
+ */
+export async function photoForArticle(a, primaryPlaceId = null) {
+  if (!a.photo_subject) {
+    const choice = await choosePhotoSubject(a, primaryPlaceId ? byId.get(primaryPlaceId)?.name : null).catch(() => null);
+    if (choice) {
+      db.prepare("UPDATE articles SET photo_subject = ?, photo_search = ?, photo_place = ? WHERE id = ?").run(choice.subject, choice.search, choice.place_photo ? 1 : 0, a.id);
+      a = { ...a, photo_subject: choice.subject, photo_search: choice.search, photo_place: choice.place_photo ? 1 : 0 };
+    }
+  }
+  return photoFor(a, primaryPlaceId);
 }
 
 /** Zelfgemaakte cover in de kleur van de rubriek, als er geen foto is. */
