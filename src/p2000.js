@@ -234,7 +234,7 @@ export function incidentAsSourceItem(inc) {
     text: [
       `Alarmering van de hulpdiensten (P2000): ${inc.kind.toLowerCase()} in ${inc.town}${inc.street ? `, ${inc.street}` : ""}.`,
       `Eerste melding: ${time}. Aantal alarmeringen voor dit incident: ${inc.messages}.`,
-      `Ingezette diensten: ${services.join(", ")}.`,
+      `Ingezette diensten: ${services.map((s) => (s === "weg" ? "wegbeheerder (ongeluk gemeld in het verkeerssysteem)" : s)).join(", ")}.`,
       "Meer is nog niet bekend: geen oorzaak, geen informatie over slachtoffers.",
     ].join("\n"),
     area: inc.town,

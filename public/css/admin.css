@@ -228,3 +228,6 @@ body.admin { background: var(--bg); }
 .p2k-list li.lvl3 { border-color: #E8102E; background: color-mix(in oklab, #E8102E 7%, transparent); }
 .p2k-kind { font-weight: 800; }
 .p2k-list form.inline { display: inline; margin-left: 6px; }
+.radar-ai { margin: 6px 0; padding: 6px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; background: var(--bg-2); }
+.radar-ai.ai-klaar { background: #DDF5E3; color: #0B3D1A; }
+.radar-ai.ai-geen-bron, .radar-ai.ai-fout { background: #FFF3C4; color: #4A3B00; }

@@ -10,6 +10,8 @@ import { tick, ingest, processDue, activeSources, isFast } from "./pipeline.js";
 import { scan as radarScan, cleanupRadar } from "./radar.js";
 import { scanP2000, cleanupP2000 } from "./p2000.js";
 import { onSevereIncident, onIncidentUpdate } from "./breaking.js";
+import { scanNdw } from "./ndw.js";
+let lastNdw = 0;
 import { dailyResearch, checkWooDeadlines } from "./research.js";
 import { notifyRedactie } from "./notify.js";
 let lastResearchCheck = 0;
@@ -42,6 +44,11 @@ async function cycle() {
   if (process.env.P2000 !== "uit" && process.env.P2000_FEED && now - lastP2000 >= P2000_EVERY) {
     lastP2000 = now;
     scanP2000({ log: (m) => console.log(m), onSevere: onSevereIncident, onUpdate: onIncidentUpdate }).then(() => cleanupP2000()).catch((e) => console.error("P2000:", e.message));
+  }
+  // Verkeersongelukken (NDW): elke 3 minuten
+  if (process.env.NDW !== "uit" && now - lastNdw >= 3 * 60_000) {
+    lastNdw = now;
+    scanNdw({ log: (m) => console.log(m), onSevere: onSevereIncident }).catch((e) => console.error("NDW:", e.message));
   }
   // Onderzoek: elke ochtend één AI-onderzoek (concept), en verlopen Woo-termijnen melden
   if (now - lastResearchCheck >= 10 * 60_000) {

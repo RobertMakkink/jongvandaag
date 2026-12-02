@@ -16,6 +16,7 @@ import { imgSrc } from "./views/components.js";
 import * as ST from "./stats.js";
 import * as AS from "./views/admin-stats.js";
 import * as R from "./radar.js";
+import { writeFromCluster } from "./radar-write.js";
 import { createDraft, processItemNow, draftFromNotes } from "./pipeline.js";
 import * as P2K from "./p2000.js";
 import { onSevereIncident, onIncidentUpdate } from "./breaking.js";
@@ -475,6 +476,16 @@ app.post("/redactie/radar/p2000", async (req, res) => {
   if (inc && req.body.action === "weg") P2K.dismissIncident(inc.id);
   if (inc && req.body.action === "schrijf") { const { breakingFromIncident } = await import("./pipeline.js"); breakingFromIncident(inc).catch(() => {}); }
   res.redirect(303, `/redactie/radar${req.body.action === "schrijf" ? `?msg=${encodeURIComponent("Breaking-bericht wordt geschreven; over een minuut in Snel keuren.")}` : ""}`);
+});
+// 🤖 Schrijf nu met AI: vrije bron meteen schrijven, of zelf de officiële bron zoeken en dan schrijven
+const radarBusy = new Set();
+app.post("/redactie/radar/ai", (req, res) => {
+  const id = Number(req.body.id);
+  if (!radarBusy.has(id)) {
+    radarBusy.add(id);
+    writeFromCluster(id).then((r) => console.log(`radar ${id}: ${r.ok ? `artikel ${r.articleId}` : r.reason || "niet geschreven"}`)).finally(() => radarBusy.delete(id));
+  }
+  res.redirect(303, `/redactie/radar?f=${encodeURIComponent(req.body.f || "missen")}#c${id}`);
 });
 // Vrije bron (politie, OM, overheid) nu laten schrijven: komt in Snel keuren
 app.post("/redactie/radar/schrijf", (req, res) => {

@@ -474,3 +474,17 @@ Redactieleden toevoegen: **👥 Gebruikers** in de redactie (alleen voor beheerd
 Bij groot nieuws dat zich ontwikkelt: open het artikel in de redactie en klik rechts op **"Maak er een liveblog van"**. Plaats updates via de rode **🔴 Live**-knop in het menu (werkt goed op je telefoon). Lezers zien de updates vanzelf binnenkomen (elke 20 seconden), de voorpagina toont een LIVE-balk, en Google krijgt het als liveblog (kans op het LIVE-label in Top stories).
 
 Bij hele grote incidenten via P2000 (zeer grote brand, explosie, GRIP, trein- of vliegtuigongeluk) wordt het breaking-bericht automatisch een liveblog. Nieuwe alarmeringen ("traumaheli opgeroepen", opschaling) en nieuwe officiële berichten over hetzelfde nieuws komen erin als **voorstel**: pas de tekst aan en klik op Plaats. Klaar? "Liveblog afsluiten".
+
+## Verkeersongelukken
+
+Elke 3 minuten haalt de site de ongelukken op uit de open data van het NDW (Nationaal Dataportaal Wegverkeer): wat Rijkswaterstaat, provincies en gemeenten zelf melden. Ze staan in de radar bij "🚨 112 live", met weg en plaats (via PDOK). Meldt P2000 op dezelfde plek ook brandweer of een traumaheli, dan voegt de site ze samen en wordt het een ernstig incident (melding op je telefoon en meteen een breaking-bericht). Uitzetten: `NDW=uit`.
+
+## 🤖 Schrijf nu met AI (radar)
+
+Bij elk radarbericht dat wij nog niet hebben staat de knop **🤖 Schrijf nu met AI**:
+
+1. Hebben we al een vrije bron (politie, OM, gemeente...)? Dan schrijft de site die meteen, vóór al het andere.
+2. Anders zoekt de AI zelf op officiële websites (politie.nl, OM, gemeente, veiligheidsregio, Rijksoverheid, Rechtspraak) naar dezelfde gebeurtenis en schrijft vanuit die bron. De koppen van andere media zijn alleen een aanwijzing waar hij moet zoeken; hun tekst wordt niet gebruikt.
+3. Geen officiële bron gevonden? Dan staat dat bij het bericht. Zelf checken (bellen of mailen), of later nog eens proberen.
+
+Het artikel komt bovenaan Snel keuren en je krijgt de melding met ✓ Online. Kosten: ongeveer 10 tot 50 cent per keer.
