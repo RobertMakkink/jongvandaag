@@ -15,6 +15,8 @@ import { onPublished } from "./notify.js";
 import { imgSrc } from "./views/components.js";
 import * as ST from "./stats.js";
 import * as AS from "./views/admin-stats.js";
+import * as R from "./radar.js";
+import { createDraft, processItemNow } from "./pipeline.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -284,6 +286,26 @@ function auth(req, res, next) {
 }
 app.use("/redactie", auth);
 
+// ---------- Redactie: nieuwsradar ----------
+app.get("/redactie/radar", (req, res) => {
+  const filter = ["alles", "missen", "groot"].includes(req.query.f) ? req.query.f : "missen";
+  const hours = [3, 12, 24].includes(Number(req.query.uren)) ? Number(req.query.uren) : 12;
+  sendAdmin(req, res, AS.radarPage({ clusters: R.clustersForAdmin({ hours, filter }), feeds: R.feedStatus(), filter, hours, lastScan: R.lastScan(), msg: String(req.query.msg || "") }));
+});
+app.post("/redactie/radar/weg", (req, res) => { R.dismissCluster(Number(req.body.id)); res.redirect(303, "/redactie/radar"); });
+// Vrije bron (politie, OM, overheid) nu laten schrijven: komt in Snel keuren
+app.post("/redactie/radar/schrijf", (req, res) => {
+  const id = Number(req.body.item);
+  processItemNow(id).catch(() => {});
+  res.redirect(303, `/redactie/radar?msg=${encodeURIComponent("Wordt geschreven. Over ongeveer een minuut staat het in Snel keuren (je krijgt een melding).")}`);
+});
+// Zelf een artikel schrijven (concept)
+app.post("/redactie/nieuw", (req, res) => {
+  const category = CATEGORIES[req.body.category] ? req.body.category : "binnenland";
+  const id = createDraft({ title: String(req.body.title || "").trim() || "Nieuw artikel", category });
+  res.redirect(303, `/redactie/artikel/${id}`);
+});
+
 // ---------- Redactie: statistieken en beveiliging ----------
 app.get("/redactie/statistieken", (req, res) => sendAdmin(req, res, AS.statsPage(ST.overview())));
 app.get("/redactie/beveiliging", (req, res) => {
@@ -317,7 +339,7 @@ app.post("/redactie/beveiliging/weg", (req, res) => {
 });
 
 app.get("/redactie", (req, res) => {
-  const status = ["review", "published", "rejected", "archief"].includes(req.query.status) ? req.query.status : "review";
+  const status = ["review", "published", "rejected", "archief", "draft"].includes(req.query.status) ? req.query.status : "review";
   sendAdmin(req, res, A.list(status, pageNum(req)));
 });
 app.get("/redactie/artikel/:id", (req, res, next) => {

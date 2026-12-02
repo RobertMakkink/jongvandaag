@@ -2,6 +2,7 @@
 import { html, raw, nlDate, timeAgo } from "../util.js";
 import { shell } from "./admin.js";
 import { describeUa } from "../stats.js";
+import { CATEGORIES } from "../categories.js";
 
 const nf = new Intl.NumberFormat("nl-NL");
 const n = (x) => nf.format(Math.round(x || 0));
@@ -208,4 +209,53 @@ export function ipPage(ip, rows, block) {
       <td><small>${describeUa(r.ua)}</small><br><a class="small" href="${blockLink("device", `${ip}|${r.ua || ""}`, "")}">dit apparaat blokkeren</a></td></tr>`)}</tbody></table></div>` : html`<p class="muted">Geen verzoeken bewaard (IP-adressen worden na 7 dagen gewist).</p>`}
   </section>`;
   return shell(ip, body, "security");
+}
+
+// ---------- Nieuwsradar ----------
+const SOURCE_NAMES = { politie: "politie.nl", om: "OM", rijksoverheid: "Rijksoverheid", knmi: "KNMI" };
+export function radarPage({ clusters, feeds, filter, hours, lastScan, msg }) {
+  const chip = (on, href, label) => html`<a class="fchip${on ? " on" : ""}" href="${href}">${label}</a>`;
+  const q = (f, u) => `/redactie/radar?f=${f}&uren=${u}`;
+  const broken = feeds.filter((f) => f.last_error);
+  const catOptions = Object.entries(CATEGORIES).map(([k, c]) => html`<option value="${k}">${c.emoji} ${c.label}</option>`);
+  const body = html`
+  <div class="adm-head"><h1>📡 Nieuwsradar</h1><span class="muted small">${lastScan ? `Laatst gecheckt ${timeAgo(lastScan)}` : "Start zodra de worker draait"} · ${feeds.length} nieuwssites, elke 3 minuten</span></div>
+  ${msg ? html`<p class="notice notice-ok">${msg}</p>` : ""}
+  <p class="muted small">Wat publiceren NOS en de regionale omroepen? Alleen voor de redactie: koppen en links, er wordt niets overgenomen. Staat iets op 3 of meer sites en hebben wij het nog niet, dan krijg je een melding.</p>
+  <div class="lr-filters">
+    <div class="frow"><span class="flabel">Toon</span>${chip(filter === "missen", q("missen", hours), "Nog niet bij ons")}${chip(filter === "groot", q("groot", hours), "Op 2+ sites")}${chip(filter === "alles", q("alles", hours), "Alles")}</div>
+    <div class="frow"><span class="flabel">Periode</span>${[3, 12, 24].map((u) => chip(hours === u, q(filter, u), `${u} uur`))}</div>
+  </div>
+  <details class="adm-card radar-new"><summary><b>✍️ Zelf een artikel schrijven</b></summary>
+    <form method="post" action="/redactie/nieuw" class="form">
+      <div class="form-2"><label>Werktitel<input name="title" required maxlength="140" placeholder="bv. Nieuwe fietsenstalling bij station Almere"></label>
+      <label>Rubriek<select name="category">${catOptions}</select></label></div>
+      <button class="btn" type="submit">Begin met schrijven</button>
+    </form>
+  </details>
+  ${clusters.length ? html`<div class="radar-list">${clusters.map((c) => html`
+    <article class="radar-item${c.sites >= 3 ? " hot" : ""}${c.article_id ? " have" : ""}" id="c${c.id}">
+      <div class="radar-top">
+        <span class="radar-sites">${c.sites >= 3 ? "🔥 " : ""}${c.sites} ${c.sites === 1 ? "site" : "sites"}</span>
+        <span class="muted small">${timeAgo(c.first_seen)}</span>
+        ${c.article_id ? html`<a class="radar-have" href="${c.article_status === "published" ? `/nieuws/${c.article_slug}` : `/redactie/artikel/${c.article_id}`}" target="_blank">✓ Hebben we${c.article_status === "review" ? " (te keuren)" : ""}</a>` : html`<span class="radar-miss">Nog niet bij ons</span>`}
+      </div>
+      <h2 class="radar-title">${c.title}</h2>
+      ${c.places.length ? html`<div class="chips chips-small">${c.places.map((p) => html`<a class="chip" href="/${p.slug}" target="_blank">${p.name}</a>`)}</div>` : ""}
+      <ul class="radar-links">${c.items.map((it) => html`<li><b>${it.feed}</b> <a href="${it.link}" target="_blank" rel="noopener noreferrer">${it.title}</a> <span class="muted small">${timeAgo(it.published_at)}</span></li>`)}</ul>
+      ${c.article_id ? "" : html`<div class="radar-actions">
+        ${c.source_item_id && c.source_status !== "done" ? html`<form method="post" action="/redactie/radar/schrijf"><input type="hidden" name="item" value="${c.source_item_id}">
+          <button class="btn" type="submit">⚡ Maak artikel van vrije bron</button></form>
+          <span class="small">Vrije bron gevonden (${SOURCE_NAMES[c.source_name] || c.source_name}): <a href="${c.source_url}" target="_blank" rel="noopener noreferrer">${c.source_title}</a></span>` : ""}
+        <form method="post" action="/redactie/nieuw"><input type="hidden" name="title" value="${c.title}"><input type="hidden" name="category" value="binnenland">
+          <button class="btn btn-ghost" type="submit">✍️ Zelf schrijven</button></form>
+        <form method="post" action="/redactie/radar/weg"><input type="hidden" name="id" value="${c.id}"><button class="btn btn-ghost btn-sm" type="submit">Niet voor ons</button></form>
+      </div>`}
+    </article>`)}</div>` : html`<p class="adm-empty">Niks te zien in deze periode.${lastScan ? "" : " De radar start zodra de worker draait (na de update)."}</p>`}
+  <details class="adm-card"><summary>Bronnen van de radar${broken.length ? html` <span class="warn">(${broken.length} met een fout)</span>` : ""}</summary>
+    <table class="adm-table"><thead><tr><th>Site</th><th>Regio</th><th>Laatst gelukt</th><th>Fout</th></tr></thead>
+    <tbody>${feeds.map((f) => html`<tr><td>${f.name}</td><td>${f.region}</td><td>${f.last_ok ? timeAgo(f.last_ok) : "-"}</td><td>${f.last_error || ""}</td></tr>`)}</tbody></table>
+    <p class="muted small">AD, NU.nl, RTL, Telegraaf, Volkskrant en NRC blokkeren automatisch lezen; die slaan we over. Extra feeds toevoegen kan met RADAR_FEEDS in .env.</p>
+  </details>`;
+  return shell("Nieuwsradar", body, "radar", { refresh: 120 });
 }

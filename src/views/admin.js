@@ -13,6 +13,8 @@ import { quota } from "../pipeline.js";
 export function shell(title, body, active = "", { refresh = 0 } = {}) {
   const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
   const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
+  let radarMissing = 0;
+  try { radarMissing = db.prepare("SELECT COUNT(*) n FROM radar_clusters WHERE sites >= 3 AND article_id IS NULL AND dismissed = 0 AND last_seen >= ?").get(new Date(Date.now() - 12 * 3600_000).toISOString()).n; } catch { /* radar nog niet gestart */ }
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${n ? `(${n}) ` : ""}${title} | Redactie ${config.siteName}</title><meta name="robots" content="noindex,nofollow">
 ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
@@ -23,8 +25,10 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
   <nav class="adm-nav">
     <a href="/redactie/snel" class="${active === "snel" ? "on" : ""}">⚡ Snel keuren${n ? html` <b>${n}</b>` : ""}</a>
     <a href="/redactie/lijst" class="${active === "lijst" ? "on" : ""}">☰ Lijst keuren</a>
+    <a href="/redactie/radar" class="${active === "radar" ? "on" : ""}">📡 Radar${radarMissing ? html` <b>${radarMissing}</b>` : ""}</a>
     <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren</a>
     <a href="/redactie?status=published" class="${active === "published" ? "on" : ""}">Online</a>
+    <a href="/redactie?status=draft" class="${active === "draft" ? "on" : ""}">Concepten</a>
     <a href="/redactie?status=rejected" class="${active === "rejected" ? "on" : ""}">Afgewezen</a>
     <a href="/redactie?status=archief" class="${active === "archief" ? "on" : ""}">Archief</a>
     <a href="/redactie/tips" class="${active === "tips" ? "on" : ""}">Tips${tips ? html` <b>${tips}</b>` : ""}</a>
@@ -138,7 +142,7 @@ export function list(status = "review", page = 1) {
   const items = isArch
     ? db.prepare("SELECT * FROM articles WHERE status = 'published' AND archive = 1 ORDER BY ai_label DESC, news_date DESC LIMIT ? OFFSET ?").all(per + 1, (page - 1) * per)
     : db.prepare(`SELECT * FROM articles WHERE status = ? ${status === "published" ? "AND archive = 0" : ""} ORDER BY ${status === "review" ? "created_at" : "COALESCE(published_at, created_at)"} DESC LIMIT ? OFFSET ?`).all(status, per + 1, (page - 1) * per);
-  const titles = { review: "Te keuren", published: "Online", rejected: "Afgewezen", archief: "Archief" };
+  const titles = { review: "Te keuren", published: "Online", rejected: "Afgewezen", archief: "Archief", draft: "Concepten (zelf geschreven)" };
   const body = html`
   <h1>${titles[status] || status}</h1>
   ${isArch ? html`<p class="adm-help">Archiefartikelen staan online met een AI-melding. Lees je er een na en klik je op <strong>Goedkeuren</strong>, dan verdwijnt de melding bij dat artikel.</p>` : ""}
@@ -181,8 +185,9 @@ export function edit(a, { saved = false } = {}) {
   const pl = placesOf(a.id).map((r) => byId.get(r.place_id)).filter(Boolean);
   const body = html`
   <p><a href="/redactie">← Terug</a></p>
-  <h1>Artikel bewerken</h1>
+  <h1>${a.status === "draft" ? "Zelf schrijven" : "Artikel bewerken"}</h1>
   ${saved ? html`<div class="notice notice-ok">Opgeslagen.</div>` : ""}
+  ${a.status === "draft" ? html`<div class="notice">✍️ <b>Concept.</b> Schrijf de kop en de tekst in je eigen woorden en check de feiten zelf (bellen, mailen, of een vrije bron zoals politie.nl of de gemeente). Neem geen zinnen over van andere nieuwssites. Klaar? Klik op <b>Opslaan &amp; online zetten</b>. Foto: vink "Automatisch een andere Nederlandse foto kiezen" aan.</div>` : ""}
   <div class="adm-edit">
     <form method="post" action="/redactie/artikel/${a.id}" class="form">
       <label>Kop<input name="title" value="${a.title}" maxlength="140" required></label>

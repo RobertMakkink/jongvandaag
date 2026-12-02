@@ -7,6 +7,10 @@
 import { config } from "./config.js";
 import { getSetting, setSetting } from "./db.js";
 import { tick, ingest, processDue, activeSources, isFast } from "./pipeline.js";
+import { scan as radarScan, cleanupRadar } from "./radar.js";
+
+const RADAR_EVERY = Math.max(1, Number(process.env.RADAR_INTERVAL_MIN) || 3) * 60_000;
+let lastRadar = 0;
 
 const once = process.argv.includes("--once");
 let stopping = false;
@@ -27,6 +31,11 @@ async function cycle() {
   if (due.length) {
     for (const n of due) lastFetch.set(n, now);
     await ingest(due);
+  }
+  // Nieuwsradar: wat publiceren andere nieuwssites? (los van de rest, zodat een trage site niets ophoudt)
+  if (process.env.RADAR !== "uit" && now - lastRadar >= RADAR_EVERY) {
+    lastRadar = now;
+    radarScan({ log: (m) => console.log(m) }).then(() => cleanupRadar()).catch((e) => console.error("radar:", e.message));
   }
   const spread = forced || now - lastSpread >= config.spreadEveryMin * 60_000;
   if (spread) lastSpread = now;

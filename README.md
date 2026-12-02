@@ -402,3 +402,14 @@ Wat jij één keer moet doen (pas als het domein werkt, dus na de DNS-wijziging 
 5. Zet je Instagram/TikTok/etc. in `SOCIAL_LINKS=` (met komma's).
 
 Tips voor de redactie: een duidelijke kop met de plaatsnaam erin ("Brand in schuur in Dronten") scoort beter dan een vage kop, en hoe sneller na het nieuws, hoe beter (Top stories).
+
+## Nieuwsradar
+
+In de redactie onder **📡 Radar** zie je wat NOS (ook Jeugdjournaal) en de regionale omroepen publiceren: elke 3 minuten bijgewerkt, gegroepeerd per nieuwsonderwerp, met op hoeveel sites het staat.
+
+- **Nog niet bij ons**: wat anderen hebben en wij (nog) niet.
+- **⚡ Maak artikel van vrije bron**: als hetzelfde nieuws ook bij politie.nl, het OM of de overheid staat, schrijft de site er met één klik een eigen artikel van. Dat komt in Snel keuren.
+- **✍️ Zelf schrijven**: maakt een concept dat je in je eigen woorden afmaakt (feiten zelf checken). Concepten staan onder "Concepten".
+- Staat iets op **3 of meer sites** en hebben wij het nog niet, dan krijg je een melding op je telefoon (ntfy).
+
+De radar bewaart alleen koppen en links, alleen voor de redactie. Er wordt niets van andere sites overgenomen of gepubliceerd: ook herschreven blijft hun tekst van hen. AD, NU.nl, RTL, Telegraaf, Volkskrant en NRC blokkeren automatisch lezen; die slaan we over. Extra feeds: `RADAR_FEEDS="Naam|https://...,Naam 2|https://..."` in `.env`. Uitzetten: `RADAR=uit`.

@@ -160,6 +160,22 @@ async function processOne(item) {
   return { made: 1 };
 }
 
+/** Nieuw concept dat de redactie zelf schrijft (komt pas online als de redacteur het goedkeurt). */
+export function createDraft({ title, category = "binnenland", body = "" }) {
+  const now = new Date().toISOString();
+  const r = db.prepare(`INSERT INTO articles (slug, title, dek, body, category, status, ai_label, updated_at) VALUES (?,?,?,?,?, 'draft', 0, ?)`)
+    .run(uniqueSlug(title || "concept"), String(title || "Nieuw artikel").slice(0, 140), "", body, category, now);
+  return Number(r.lastInsertRowid);
+}
+
+/** Een bericht uit een vrije bron (politie, OM, overheid) nu meteen laten schrijven, bv. vanuit de nieuwsradar. */
+export async function processItemNow(itemId) {
+  const item = db.prepare("SELECT * FROM source_items WHERE id = ?").get(itemId);
+  if (!item || ["processing", "done", "archive-busy"].includes(item.status)) return { made: 0 };
+  db.prepare("UPDATE source_items SET status = 'processing', attempts = attempts + 1 WHERE id = ?").run(item.id);
+  try { return await processOne(item); } catch (e) { log(`radar: schrijven mislukt: ${e.message}`); return { made: 0 }; }
+}
+
 /** Verwerkt maximaal `limit` berichten, nieuwste eerst, met AI_CONCURRENCY tegelijk. */
 export async function processBatch(limit) {
   if (limit <= 0) return { made: 0 };
