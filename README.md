@@ -379,3 +379,26 @@ De site zoekt bij elk artikel een **Nederlandse** foto die bij het onderwerp pas
 Er komen geen foto's met herkenbare mensen, geen foto's van een échte brand, ongeluk of misdaad (dat zet lezers op het verkeerde been), en geen oude archieffoto's. Buitenlands nieuws mag een buitenlandse foto krijgen.
 
 Veel Nederlandse foto's hebben een **CC BY**- of **CC BY-SA**-licentie: gratis te gebruiken, mits de naam van de fotograaf erbij staat. Die staat daarom klein onder de foto ("Foto ter illustratie: Jan Jansen, CC BY-SA 4.0, via Wikimedia Commons"). Dat is een eis van de licentie, geen nieuwsbron. In de redactie kun je per artikel zelf zoeken ("station Almere", "politieauto") of automatisch een andere foto laten kiezen.
+
+## Vindbaar in Google (SEO)
+
+Wat de site zelf al doet:
+
+- **Elke plaats en elke rubriek per plaats heeft een eigen pagina** met de zoekwoorden die mensen intypen: `/almere` ("Almere nieuws"), `/almere/112` ("112 Almere: politie, brand en ongelukken"), `/lelystad/verkeer`, `/utrecht/wonen`... Pagina's zonder (genoeg) nieuws krijgen `noindex`, zodat Google geen lege pagina's ziet.
+- **Gestructureerde gegevens** (schema.org): NewsArticle met foto, datum, plaats en rubriek; kruimelpad; NewsMediaOrganization; CollectionPage met de artikelen. Zo kan Google je artikelen tonen in Top stories, Google Nieuws en Discover.
+- **Grote foto's in Google Discover** (`max-image-preview:large`, foto's van 1200 px breed).
+- **Sitemaps**: `/sitemap.xml` (overzicht) met pagina's, plaatsen, artikelen per maand (met foto's) en `/sitemap-news.xml` (Google Nieuws, laatste 48 uur).
+- **Snel**: de hoofdfoto wordt vooraf geladen, kleinere foto's op de telefoon, lazy loading, compressie.
+- **Interne links**: kruimelpad boven elk artikel, plaatsnamen in de tekst linken naar de plaatspagina, "Meer uit <plaats>".
+- **Nette adressen**: geen dubbele pagina's (hoofdletters en een `/` aan het eind worden doorgestuurd), `www` → zonder `www`, altijd https.
+- **IndexNow**: Bing (en dus ook ChatGPT-zoeken, DuckDuckGo en Ecosia) hoort meteen dat er een nieuw artikel is.
+
+Wat jij één keer moet doen (pas als het domein werkt, dus na de DNS-wijziging bij STRATO):
+
+1. **Google Search Console**: ga naar search.google.com/search-console, kies "URL-voorvoegsel", vul `https://jongvandaag.nl` in, kies "HTML-tag" en zet de code in `.env` bij `GOOGLE_SITE_VERIFICATION=`. Daarna `bash scripts/update.sh` en op "Verifiëren" klikken.
+2. Dien in Search Console bij **Sitemaps** in: `sitemap.xml` en `sitemap-news.xml`.
+3. **Bing Webmaster Tools** (bing.com/webmasters): "Importeren uit Google Search Console" is het snelst. Of de code in `BING_SITE_VERIFICATION=` zetten.
+4. **Google Publisher Center** (publishercenter.google.com): voeg je publicatie toe, met logo en de rubrieken. Dat helpt voor Google Nieuws.
+5. Zet je Instagram/TikTok/etc. in `SOCIAL_LINKS=` (met komma's).
+
+Tips voor de redactie: een duidelijke kop met de plaatsnaam erin ("Brand in schuur in Dronten") scoort beter dan een vage kop, en hoe sneller na het nieuws, hoe beter (Top stories).

@@ -126,11 +126,23 @@ export function archiveList({ limit = 30, offset = 0 } = {}) {
   return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.archive = 1 ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(limit, offset);
 }
 
-export function byPlace(placeIds, { limit = 20, offset = 0 } = {}) {
+export function byPlace(placeIds, { limit = 20, offset = 0, category = null } = {}) {
   if (!placeIds.length) return [];
   const qs = placeIds.map(() => "?").join(",");
+  const catSql = category ? "AND a.category = ?" : "";
   return db.prepare(`SELECT DISTINCT a.* FROM articles a JOIN article_places ap ON ap.article_id = a.id
-    WHERE ${PUB} AND ap.place_id IN (${qs}) ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(...placeIds, limit, offset);
+    WHERE ${PUB} AND ap.place_id IN (${qs}) ${catSql} ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(...placeIds, ...(category ? [category] : []), limit, offset);
+}
+
+/** Aantal artikelen per rubriek in een plaats, bv. { "112": 14, verkeer: 3 } */
+export function placeCategoryCounts(placeId) {
+  return Object.fromEntries(db.prepare(`SELECT a.category c, COUNT(*) n FROM articles a JOIN article_places ap ON ap.article_id = a.id
+    WHERE ${PUB} AND ap.place_id = ? GROUP BY a.category`).all(placeId).map((r) => [r.c, r.n]));
+}
+/** Alle combinaties plaats + rubriek met minstens `min` artikelen (voor de sitemap). */
+export function placeCategoryPairs(min = 2) {
+  return db.prepare(`SELECT ap.place_id id, a.category c, COUNT(*) n, MAX(COALESCE(a.updated_at, a.published_at)) last FROM articles a
+    JOIN article_places ap ON ap.article_id = a.id WHERE ${PUB} GROUP BY ap.place_id, a.category HAVING COUNT(*) >= ?`).all(min);
 }
 
 export function countByPlace(placeId) {

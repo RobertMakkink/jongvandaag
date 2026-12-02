@@ -1,9 +1,9 @@
 // Alle publieke pagina's.
 import { config } from "../config.js";
-import { html, raw, nlDate, readingTime } from "../util.js";
+import { html, raw, esc, nlDate, readingTime } from "../util.js";
 import { CATEGORIES, cat } from "../categories.js";
 import { renderMarkdown, plainText } from "../markdown.js";
-import { layout, icon } from "./layout.js";
+import { layout, icon, orgJsonld, breadcrumbJsonld } from "./layout.js";
 import { card, sticker, placeTag, time, aiNote, demoBadge, nlMap, pager, sectionHead, primaryPlace, imgSrc, dayOnly } from "./components.js";
 import * as P from "../places.js";
 import * as DB from "../db.js";
@@ -84,7 +84,12 @@ ${more.length ? html`<section class="wrap">
 `;
   return layout({
     canonical: "/", body, active: "home",
-    jsonld: { "@context": "https://schema.org", "@type": "WebSite", name: config.siteName, url: config.siteUrl, potentialAction: { "@type": "SearchAction", target: `${config.siteUrl}/zoeken?q={q}`, "query-input": "required name=q" } },
+    description: `${config.tagline}. Het laatste nieuws uit heel Nederland en uit elke provincie, gemeente en woonplaats: 112, school, wonen, verkeer en meer.`,
+    jsonld: [
+      { "@type": "WebSite", "@id": `${config.siteUrl}/#website`, name: config.siteName, url: `${config.siteUrl}/`, inLanguage: "nl-NL", publisher: { "@id": `${config.siteUrl}/#organisatie` },
+        potentialAction: { "@type": "SearchAction", target: { "@type": "EntryPoint", urlTemplate: `${config.siteUrl}/zoeken?q={q}` }, "query-input": "required name=q" } },
+      orgJsonld(),
+    ],
   });
 }
 
@@ -95,6 +100,22 @@ function emptyHome() {
     <p>Zodra de redactie de eerste artikelen heeft goedgekeurd, verschijnen ze hier. Kijk alvast of jouw woonplaats erbij staat.</p>
     <div class="map-wrap">${nlMap()}</div>
   </section>`;
+}
+
+/** Linkt de eerste keer dat een plaatsnaam in de tekst staat naar de pagina van die plaats (max. 3 links). */
+function linkPlaces(htmlText, places) {
+  const todo = places.filter((p) => p.slug && p.name.length >= 3).map((p) => ({ p, re: new RegExp(`(^|[^\\p{L}])(${p.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![\\p{L}])`, "u") }));
+  if (!todo.length) return htmlText;
+  let inLink = 0, linked = 0;
+  return String(htmlText).split(/(<[^>]+>)/).map((part) => {
+    if (part.startsWith("<")) { if (/^<a[\s>]/i.test(part)) inLink++; else if (/^<\/a>/i.test(part)) inLink--; else if (/^<h\d/i.test(part)) inLink++; else if (/^<\/h\d/i.test(part)) inLink--; return part; }
+    if (inLink > 0 || linked >= 3) return part;
+    for (const t of todo) {
+      if (t.done || linked >= 3) continue;
+      if (t.re.test(part)) { part = part.replace(t.re, (_, pre, name) => `${pre}<a class="place-link" href="/${t.p.slug}">${name}</a>`); t.done = true; linked++; }
+    }
+    return part;
+  }).join("");
 }
 
 // ---------- Artikel ----------
@@ -114,6 +135,7 @@ export function article(a, { preview = false } = {}) {
 <article class="wrap article" style="--c:${c.color}">
   ${preview ? html`<div class="preview-bar">Voorbeeld: dit artikel staat nog niet online (${a.status}).</div>` : ""}
   <header class="article-head">
+    <nav class="crumbs crumbs-article" aria-label="Kruimelpad"><a href="/">Voorpagina</a><span>/</span><a href="/rubriek/${a.category}">${c.long}</a>${prim ? html`<span>/</span><a href="/${prim.slug}">${prim.name}</a>` : ""}</nav>
     <div class="meta">${sticker(a.category)}${demoBadge(a)}${placeList.filter((p) => p.type !== "provincie").slice(0, 3).map(placeTag)}</div>
     <h1>${a.title}</h1>
     <p class="article-dek">${a.dek}</p>
@@ -128,10 +150,10 @@ export function article(a, { preview = false } = {}) {
       </div>
     </div>
   </header>
-  <figure class="article-figure"><img src="${imgSrc(a)}" alt="${a.image_alt || ""}" width="1200" height="675" fetchpriority="high">${a.image ? html`<figcaption>Foto ter illustratie${a.image_credit ? html`: ${a.image_credit_url ? html`<a href="${a.image_credit_url}" target="_blank" rel="noopener nofollow">${a.image_credit}</a>` : a.image_credit}` : ""}</figcaption>` : ""}</figure>
+  <figure class="article-figure"><img src="${imgSrc(a)}"${/^[0-9a-f]{16}\.webp$/.test(a.image || "") ? raw(` srcset="/media/${a.image.replace(".webp", "-600.webp")} 600w, /media/${a.image} 1200w" sizes="(max-width: 1240px) 100vw, 1200px"`) : ""} alt="${a.image_alt || ""}" width="1200" height="675" fetchpriority="high">${a.image ? html`<figcaption>Foto ter illustratie${a.image_credit ? html`: ${a.image_credit_url ? html`<a href="${a.image_credit_url}" target="_blank" rel="noopener nofollow">${a.image_credit}</a>` : a.image_credit}` : ""}</figcaption>` : ""}</figure>
   <div class="article-grid">
     <div class="prose">
-      ${raw(renderMarkdown(a.body))}
+      ${raw(linkPlaces(renderMarkdown(a.body), placeList))}
       ${aiNote(a)}
       ${tags.length ? html`<p class="tags">${tags.map((t) => html`<a class="tag" href="/zoeken?q=${encodeURIComponent(t)}">#${t}</a>`)}</p>` : ""}
       <aside class="tip-box">
@@ -152,19 +174,32 @@ export function article(a, { preview = false } = {}) {
 </article>
 ${related.length ? html`<section class="wrap">${sectionHead(`Meer ${c.long.toLowerCase()}`, { href: `/rubriek/${a.category}`, color: c.color })}<div class="grid grid-4">${related.map((x) => card(x))}</div></section>` : ""}
 `;
+  const photo = imgSrc(a).startsWith("/media") ? config.siteUrl + imgSrc(a) : null;
+  const small = /^[0-9a-f]{16}\.webp$/.test(a.image || "") ? `/media/${a.image.replace(".webp", "-600.webp")}` : null;
+  const published = a.published_at || a.created_at;
+  const modified = a.updated_at && a.updated_at > published ? a.updated_at : published;
+  const crumbs = [["Voorpagina", "/"], [c.long, `/rubriek/${a.category}`], ...(prim ? [[prim.name, `/${prim.slug}`]] : []), [a.title, `/nieuws/${a.slug}`]];
   return layout({
-    title: a.title, description: a.dek, canonical: `/nieuws/${a.slug}`, type: "article", body, active: a.category, image: imgSrc(a).endsWith(".svg") ? null : imgSrc(a),
+    title: a.title, description: a.dek, canonical: `/nieuws/${a.slug}`, type: "article", body, active: a.category,
+    image: photo ? imgSrc(a) : null, imageAlt: a.image_alt || "",
+    preload: photo ? { src: imgSrc(a), srcset: small ? `${small} 600w, ${imgSrc(a)} 1200w` : null, sizes: "(max-width: 1240px) 100vw, 1200px" } : null,
     noindex: preview || a.status !== "published",
-    head: `<meta property="article:published_time" content="${a.published_at || a.created_at}"><meta property="article:section" content="${c.long}">`,
-    jsonld: {
-      "@context": "https://schema.org", "@type": "NewsArticle", headline: a.title, description: a.dek,
-      datePublished: a.published_at || a.created_at, dateModified: a.updated_at || a.published_at,
-      image: [imgSrc(a).startsWith("/media") ? config.siteUrl + imgSrc(a) : `${config.siteUrl}/static/img/og.png`],
-      author: { "@type": "Organization", name: `Redactie ${config.siteName}`, url: `${config.siteUrl}/over-ons` },
-      publisher: { "@type": "Organization", name: config.siteName, logo: { "@type": "ImageObject", url: `${config.siteUrl}/static/img/icon-512.png` } },
-      mainEntityOfPage: url, articleSection: c.long, inLanguage: "nl-NL",
-      ...(prim ? { contentLocation: { "@type": "Place", name: prim.name, geo: prim.lat ? { "@type": "GeoCoordinates", latitude: prim.lat, longitude: prim.lon } : undefined } } : {}),
-    },
+    head: `<meta property="article:published_time" content="${published}"><meta property="article:modified_time" content="${modified}"><meta property="article:section" content="${esc(c.long)}">${tags.slice(0, 6).map((t) => `<meta property="article:tag" content="${esc(t)}">`).join("")}`,
+    jsonld: [
+      {
+        "@type": "NewsArticle", "@id": `${url}#artikel`, headline: a.title.slice(0, 110), description: a.dek, url,
+        datePublished: published, dateModified: modified,
+        image: photo ? [{ "@type": "ImageObject", url: photo, width: 1200, height: 675, ...(a.image_alt ? { caption: a.image_alt } : {}), ...(a.image_credit ? { creditText: a.image_credit } : {}) }] : [`${config.siteUrl}/static/img/og.png`],
+        ...(photo ? { thumbnailUrl: config.siteUrl + (small || imgSrc(a)) } : {}),
+        author: [{ "@type": "Organization", name: `Redactie ${config.siteName}`, url: `${config.siteUrl}/over-ons` }],
+        publisher: { "@id": `${config.siteUrl}/#organisatie` },
+        mainEntityOfPage: { "@type": "WebPage", "@id": url }, articleSection: c.long, inLanguage: "nl-NL", isAccessibleForFree: true,
+        wordCount: text.split(/\s+/).filter(Boolean).length, ...(tags.length ? { keywords: tags.join(", ") } : {}),
+        ...(prim ? { contentLocation: { "@type": "Place", name: prim.name, url: `${config.siteUrl}/${prim.slug}`, ...(prim.lat ? { geo: { "@type": "GeoCoordinates", latitude: prim.lat, longitude: prim.lon } } : {}) } } : {}),
+      },
+      breadcrumbJsonld(crumbs),
+      orgJsonld(),
+    ],
   });
 }
 
@@ -184,6 +219,7 @@ export function place(p, page = 1) {
     if (!fallback.length && parents[0]) fallback = DB.byPlace([parents[0].id], { limit: 6 });
   }
   const prov = p.type === "provincie" ? p : P.byId.get(p.provinceId || P.byId.get(p.gemeenteId)?.provinceId);
+  const catCounts = Object.entries(DB.placeCategoryCounts(p.id)).filter(([k]) => CATEGORIES[k]).sort((x, y) => y[1] - x[1]);
 
   const body = html`
 <section class="place-hero">
@@ -193,6 +229,8 @@ export function place(p, page = 1) {
       <p class="kicker">${typeLabel}</p>
       <h1 class="place-name">${p.name}</h1>
       <p class="place-stats">${total ? html`<strong>${total}</strong> ${total === 1 ? "verhaal" : "verhalen"} uit ${p.name}` : html`Nog geen verhalen uit ${p.name}`}</p>
+      <p class="place-intro">Het laatste nieuws uit ${p.name}${p.type !== "provincie" && prov ? ` (${prov.name})` : ""} voor jongeren: 112, verkeer, wonen, school en wat er speelt in ${p.type === "provincie" ? "de provincie" : p.type === "gemeente" ? "de gemeente" : "je dorp of stad"}.</p>
+      ${catCounts.length ? html`<nav class="place-cats" aria-label="Nieuws uit ${p.name} per rubriek">${catCounts.map(([k, cnt]) => html`<a class="chip" href="/${p.slug}/${k}">${cat(k).emoji} ${cat(k).label} ${p.name}<b>${cnt}</b></a>`)}</nav>` : ""}
       <div class="place-actions">
         <button class="btn" type="button" data-set-place="${p.slug}" data-place-name="${p.name}">${icon("pin")}Maak dit mijn plek</button>
         <a class="btn btn-ghost" href="/${p.slug}/feed.xml">${icon("rss")}RSS</a>
@@ -219,12 +257,64 @@ export function place(p, page = 1) {
     ${near.length ? html`<div class="side-box"><h2>In de buurt</h2><div class="chips chips-small">${near.map((x) => html`<a class="chip" href="/${x.slug}">${x.name}</a>`)}</div></div>` : ""}
   </aside>
 </div>`;
-  const desc = `Het laatste nieuws uit ${p.name}${p.type !== "provincie" && prov ? ` (${prov.name})` : ""}: 112, verkeer, wonen, school en meer. Door en voor jongeren.`;
+  const desc = `${p.name} nieuws: het laatste nieuws uit ${p.name}${p.type !== "provincie" && prov ? ` (${prov.name})` : ""}${total ? ` (${total} verhalen)` : ""}. 112, verkeer, wonen, school en meer, kort en duidelijk. Door en voor jongeren.`;
+  const crumbs = [["Voorpagina", "/"], ...parents.map((x) => [x.name, `/${x.slug}`]), [p.name, `/${p.slug}`]];
   return layout({
-    title: page > 1 ? `Nieuws uit ${p.name}, pagina ${page}` : `Nieuws uit ${p.name}`, description: desc,
+    title: page > 1 ? `${p.name} nieuws, pagina ${page}` : `${p.name} nieuws: het laatste nieuws uit ${p.name}`, description: desc,
     canonical: page > 1 ? `/${p.slug}?pagina=${page}` : `/${p.slug}`, body,
     noindex: !total, feed: `/${p.slug}/feed.xml`,
-    jsonld: { "@context": "https://schema.org", "@type": "CollectionPage", name: `Nieuws uit ${p.name}`, about: { "@type": "Place", name: p.name, geo: p.lat ? { "@type": "GeoCoordinates", latitude: p.lat, longitude: p.lon } : undefined } },
+    jsonld: [
+      { "@type": "CollectionPage", "@id": `${config.siteUrl}/${p.slug}`, url: `${config.siteUrl}/${p.slug}`, name: `${p.name} nieuws`, inLanguage: "nl-NL",
+        about: { "@type": "Place", name: p.name, ...(p.lat ? { geo: { "@type": "GeoCoordinates", latitude: p.lat, longitude: p.lon } } : {}) },
+        ...(items.length ? { mainEntity: { "@type": "ItemList", itemListElement: items.slice(0, PER_PAGE).map((a, i) => ({ "@type": "ListItem", position: i + 1, url: `${config.siteUrl}/nieuws/${a.slug}` })) } } : {}) },
+      breadcrumbJsonld(crumbs),
+    ],
+  });
+}
+
+// Zoekwoorden per rubriek voor de pagina's per plaats ("112 Almere", "Wonen Almere")
+const PLACE_CAT_TITLE = {
+  112: (n) => `112 ${n}: politie, brand en ongelukken in ${n}`,
+  verkeer: (n) => `Verkeer ${n}: trein, bus en wegen in ${n}`,
+  wonen: (n) => `Wonen in ${n}: huizen, huur en studentenkamers`,
+  onderwijs: (n) => `School en studie in ${n}`,
+  politiek: (n) => `Politiek ${n}: gemeente en gemeenteraad`,
+  geld: (n) => `Werk en geld in ${n}: bijbanen, bedrijven en prijzen`,
+  zorg: (n) => `Gezondheid en zorg in ${n}`,
+  klimaat: (n) => `Weer en klimaat in ${n}`,
+  cultuur: (n) => `Uitgaan en cultuur in ${n}: festivals, muziek en meer`,
+  sport: (n) => `Sport ${n}`,
+  tech: (n) => `Tech en online in ${n}`,
+  binnenland: (n) => `Nieuws uit ${n}`,
+  internationaal: (n) => `${n} en het buitenland`,
+};
+
+// ---------- Plaats + rubriek, bv. /almere/112 ----------
+export function placeCategory(p, key, page = 1) {
+  const c = cat(key);
+  const items = DB.byPlace([p.id], { limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE, category: key });
+  const total = DB.placeCategoryCounts(p.id)[key] || 0;
+  const parents = P.parentsOf(p);
+  const others = Object.entries(DB.placeCategoryCounts(p.id)).filter(([k]) => k !== key && CATEGORIES[k]).sort((x, y) => y[1] - x[1]);
+  const h1 = (PLACE_CAT_TITLE[key] || ((n) => `${c.long} in ${n}`))(p.name);
+  const body = html`
+<section class="cat-hero" style="--c:${c.color}"><div class="wrap">
+  <nav class="crumbs" aria-label="Kruimelpad"><a href="/">Voorpagina</a>${parents.map((x) => html`<span>/</span><a href="/${x.slug}">${x.name}</a>`)}<span>/</span><a href="/${p.slug}">${p.name}</a></nav>
+  <p class="cat-emoji" aria-hidden="true">${c.emoji}</p><h1 class="big-h">${h1}</h1>
+  <p class="cat-hint">${total ? `${total} ${total === 1 ? "verhaal" : "verhalen"} over ${c.long.toLowerCase()} uit ${p.name}.` : `Nog geen ${c.long.toLowerCase()}-nieuws uit ${p.name}.`} <a href="/${p.slug}">Al het nieuws uit ${p.name}</a></p>
+</div></section>
+<div class="wrap">
+  ${items.length ? html`<div class="rows">${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>${pager(`/${p.slug}/${key}`, page, items.length > PER_PAGE)}`
+    : html`<div class="empty"><p class="empty-emoji">${c.emoji}</p><h2>Nog niks</h2><p><a href="/${p.slug}">Bekijk al het nieuws uit ${p.name}</a>.</p></div>`}
+  ${others.length ? html`<nav class="place-cats place-cats-foot" aria-label="Meer rubrieken in ${p.name}">${others.map(([k, cnt]) => html`<a class="chip" href="/${p.slug}/${k}">${cat(k).emoji} ${cat(k).label} ${p.name}<b>${cnt}</b></a>`)}</nav>` : ""}
+</div>`;
+  const crumbs = [["Voorpagina", "/"], ...parents.map((x) => [x.name, `/${x.slug}`]), [p.name, `/${p.slug}`], [c.long, `/${p.slug}/${key}`]];
+  return layout({
+    title: page > 1 ? `${h1}, pagina ${page}` : h1,
+    description: `${c.label} ${p.name}: het laatste nieuws over ${c.long.toLowerCase()} uit ${p.name}${c.hint ? ` (${c.hint.split(",").slice(0, 3).join(",")})` : ""}. Kort en duidelijk, door en voor jongeren.`,
+    canonical: `/${p.slug}/${key}${page > 1 ? `?pagina=${page}` : ""}`, body, active: key,
+    noindex: total < 2, // te weinig om een eigen pagina te zijn
+    jsonld: [{ "@type": "CollectionPage", url: `${config.siteUrl}/${p.slug}/${key}`, name: h1, inLanguage: "nl-NL", about: { "@type": "Place", name: p.name } }, breadcrumbJsonld(crumbs)],
   });
 }
 
@@ -251,7 +341,16 @@ export function category(key, page = 1) {
   <div class="rows">${items.slice(page === 1 && items.length > 4 ? 2 : 0, PER_PAGE).map((a) => card(a, "row"))}</div>
   ${pager(`/rubriek/${key}`, page, items.length > PER_PAGE)}` : html`<div class="empty"><p class="empty-emoji">${c.emoji}</p><h2>Nog niks in ${c.long}</h2><p>Kom snel terug.</p></div>`}
 </div>`;
-  return layout({ title: `${c.long}: het laatste nieuws`, description: `Het laatste nieuws over ${c.long.toLowerCase()}, kort en duidelijk.`, canonical: `/rubriek/${key}${page > 1 ? `?pagina=${page}` : ""}`, body, noindex: !items.length, active: key, feed: `/rubriek/${key}/feed.xml` });
+  return layout({
+    title: `${c.long} nieuws: het laatste ${c.long.toLowerCase()}-nieuws${page > 1 ? `, pagina ${page}` : ""}`,
+    description: `Het laatste nieuws over ${c.long.toLowerCase()}${c.hint ? `: ${c.hint.split(",").slice(0, 4).join(",")}` : ""}. Kort en duidelijk, door en voor jongeren.`,
+    canonical: `/rubriek/${key}${page > 1 ? `?pagina=${page}` : ""}`, body, noindex: !items.length, active: key, feed: `/rubriek/${key}/feed.xml`,
+    jsonld: [
+      { "@type": "CollectionPage", url: `${config.siteUrl}/rubriek/${key}`, name: `${c.long} nieuws`, inLanguage: "nl-NL",
+        ...(items.length ? { mainEntity: { "@type": "ItemList", itemListElement: items.slice(0, PER_PAGE).map((a, i) => ({ "@type": "ListItem", position: i + 1, url: `${config.siteUrl}/nieuws/${a.slug}` })) } } : {}) },
+      breadcrumbJsonld([["Voorpagina", "/"], [c.long, `/rubriek/${key}`]]),
+    ],
+  });
 }
 
 // ---------- Zoeken ----------

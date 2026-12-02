@@ -72,6 +72,11 @@ export const config = {
   ntfyUrl: env("NTFY_URL", ""),
   indexNowKey: env("INDEXNOW_KEY", ""),
 
+  // Vindbaarheid: verificatiecodes van Google Search Console en Bing Webmaster Tools, en je sociale profielen
+  googleVerification: env("GOOGLE_SITE_VERIFICATION", ""),
+  bingVerification: env("BING_SITE_VERIFICATION", ""),
+  socialLinks: env("SOCIAL_LINKS", "").split(",").map((s) => s.trim()).filter((s) => /^https:\/\//.test(s)),
+
   userAgent: env("FETCH_USER_AGENT", `JongVandaagBot/1.0 (+${env("SITE_URL", "https://jongvandaag.nl")})`),
 };
 

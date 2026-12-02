@@ -61,6 +61,15 @@ app.use((req, res, next) => {
 setInterval(() => { try { ST.cleanup(); } catch (e) { console.error("opruimen:", e.message); } }, 3600_000).unref();
 setTimeout(() => { try { ST.cleanup(); } catch { /* volgende keer */ } }, 10_000).unref();
 
+app.use((req, res, next) => {
+  if (req.method !== "GET" || /^\/(static|media|redactie|api)\//.test(req.path)) return next();
+  let p = req.path;
+  if (p.length > 1 && p.endsWith("/")) p = p.replace(/\/+$/, "");
+  if (/^\/(nieuws|rubriek)?\/?[^.]*$/.test(p) && /[A-Z]/.test(p)) p = p.toLowerCase();
+  if (p !== req.path) return res.redirect(301, p + (req.url.slice(req.path.length) || ""));
+  next();
+});
+
 const STATIC_OPTS = {
   maxAge: "7d",
   setHeaders(res, file) {
@@ -180,16 +189,31 @@ app.get("/:slug/feed.xml", (req, res, next) => {
 });
 
 // SEO
-app.get("/robots.txt", (req, res) => res.type("text").send(`User-agent: *\nAllow: /\nDisallow: /redactie\nDisallow: /zoeken\nDisallow: /api/\n\nSitemap: ${config.siteUrl}/sitemap.xml\n`));
+app.get("/robots.txt", (req, res) => res.type("text").send(`User-agent: *\nAllow: /\nDisallow: /redactie\nDisallow: /zoeken\nDisallow: /api/\n\nSitemap: ${config.siteUrl}/sitemap.xml\nSitemap: ${config.siteUrl}/sitemap-news.xml\n`));
+const xml = (res, body, maxAge = 600) => res.set("Cache-Control", `public, max-age=${maxAge}`).type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>${body}`);
+const urlTag = (loc, lastmod = null, extra = "") => `<url><loc>${esc(loc)}</loc>${lastmod ? `<lastmod>${esc(lastmod)}</lastmod>` : ""}${extra}</url>`;
+// Overzicht van alle sitemaps
 app.get("/sitemap.xml", (req, res) => {
-  const counts = DB.placeCounts();
-  const urls = [`<url><loc>${config.siteUrl}/</loc><changefreq>always</changefreq></url>`, `<url><loc>${config.siteUrl}/plaatsen</loc></url>`];
-  for (const k of Object.keys(CATEGORIES)) urls.push(`<url><loc>${config.siteUrl}/rubriek/${k}</loc></url>`);
-  for (const [id, c] of counts) { const p = P.byId.get(id); if (p) urls.push(`<url><loc>${config.siteUrl}/${p.slug}</loc><lastmod>${c.last}</lastmod></url>`); }
-  for (const a of db.prepare("SELECT slug, COALESCE(updated_at, published_at) m FROM articles WHERE status = 'published' ORDER BY published_at DESC LIMIT 40000").all()) {
-    urls.push(`<url><loc>${config.siteUrl}/nieuws/${a.slug}</loc><lastmod>${a.m}</lastmod></url>`);
-  }
-  res.set("Cache-Control", "public, max-age=600").type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`);
+  const months = db.prepare("SELECT DISTINCT substr(published_at, 1, 7) m FROM articles WHERE status = 'published' AND published_at IS NOT NULL ORDER BY m DESC").all().map((r) => r.m);
+  const now = new Date().toISOString();
+  const maps = ["pages", "plaatsen", ...months.map((m) => `artikelen-${m}`), "news"];
+  xml(res, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${maps.map((m) => `<sitemap><loc>${config.siteUrl}/sitemap-${m}.xml</loc><lastmod>${now}</lastmod></sitemap>`).join("")}</sitemapindex>`);
+});
+app.get("/sitemap-pages.xml", (req, res) => {
+  const urls = ["/", "/plaatsen", "/archief", "/over-ons", "/colofon", ...Object.keys(CATEGORIES).map((k) => `/rubriek/${k}`)].map((p) => urlTag(config.siteUrl + p));
+  xml(res, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`);
+});
+app.get("/sitemap-plaatsen.xml", (req, res) => {
+  const urls = [];
+  for (const [id, c] of DB.placeCounts()) { const p = P.byId.get(id); if (p?.slug) urls.push(urlTag(`${config.siteUrl}/${p.slug}`, c.last)); }
+  for (const r of DB.placeCategoryPairs(2)) { const p = P.byId.get(r.id); if (p?.slug && CATEGORIES[r.c]) urls.push(urlTag(`${config.siteUrl}/${p.slug}/${r.c}`, r.last)); }
+  xml(res, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.slice(0, 50000).join("")}</urlset>`);
+});
+app.get("/sitemap-artikelen-:m.xml", (req, res, next) => {
+  if (!/^\d{4}-\d{2}$/.test(req.params.m)) return next();
+  const rows = db.prepare("SELECT slug, image, image_alt, COALESCE(updated_at, published_at) m FROM articles WHERE status = 'published' AND substr(published_at, 1, 7) = ? ORDER BY published_at DESC LIMIT 50000").all(req.params.m);
+  const urls = rows.map((a) => urlTag(`${config.siteUrl}/nieuws/${a.slug}`, a.m, a.image ? `<image:image><image:loc>${esc(config.siteUrl + "/media/" + a.image)}</image:loc></image:image>` : ""));
+  xml(res, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${urls.join("")}</urlset>`, 1800);
 });
 app.get("/sitemap-news.xml", (req, res) => {
   const rows = db.prepare("SELECT slug, title, published_at FROM articles WHERE status = 'published' AND archive = 0 AND published_at > datetime('now','-2 days') ORDER BY published_at DESC LIMIT 1000").all();
@@ -448,6 +472,15 @@ app.post("/redactie/run", (req, res) => { setSetting("run_now", "1"); res.redire
 app.post("/redactie/demo-weg", (req, res) => { db.prepare("DELETE FROM articles WHERE demo = 1").run(); res.redirect(303, "/redactie/status"); });
 
 // ---------- Plaatspagina's: /almere, /flevoland, /lelystad ... (als laatste) ----------
+app.get("/:slug/:rubriek", (req, res, next) => {
+  const key = CAT_ALIASES[req.params.rubriek] || req.params.rubriek;
+  if (!CATEGORIES[key]) return next();
+  const r = P.resolveSlug(String(req.params.slug).toLowerCase());
+  if (!r || r.choose) return next();
+  if (r.redirect || key !== req.params.rubriek) return res.redirect(301, `/${r.redirect || r.place.slug}/${key}`);
+  send(res, V.placeCategory(r.place, key, pageNum(req)), 200, 120);
+});
+
 app.get("/:slug", (req, res, next) => {
   const slug = String(req.params.slug).toLowerCase();
   const r = P.resolveSlug(slug);

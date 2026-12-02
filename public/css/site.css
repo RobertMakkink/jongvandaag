@@ -374,3 +374,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Naamsvermelding onder de foto */
 .article-figure figcaption { font-size: 12px; color: var(--muted); background: var(--card); border-top: 2px solid var(--line); padding: 6px 12px; line-height: 1.4; }
 .article-figure figcaption a { color: inherit; text-decoration: underline; text-decoration-color: var(--soft-line); }
+
+/* Kruimelpad boven artikelen, rubrieken per plaats, plaatslinks in de tekst */
+.crumbs-article { margin-bottom: 10px; }
+.place-intro { max-width: 60ch; color: var(--ink-2); margin: 6px 0 12px; }
+.place-cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.place-cats .chip b { margin-left: 6px; font-size: 11px; background: var(--soft-line); border-radius: 999px; padding: 1px 7px; }
+.place-cats-foot { margin-top: 28px; }
+.prose a.place-link { text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: var(--c, var(--accent)); text-underline-offset: 3px; }
+.cat-hero .crumbs { margin-bottom: 8px; color: inherit; opacity: .9; }
+.cat-hero .crumbs a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }

@@ -7,7 +7,22 @@ import { latest } from "../db.js";
 
 export const ASSET_V = Date.now().toString(36); // cache-buster per herstart
 
-export function layout({ title, description = config.tagline, canonical = "/", body, image = null, type = "website", noindex = false, jsonld = null, feed = null, head = "", active = null }) {
+// Vaste gegevens over de site, voor zoekmachines (Google News, Discover, kennispaneel)
+export function orgJsonld() {
+  return {
+    "@type": "NewsMediaOrganization", "@id": `${config.siteUrl}/#organisatie`, name: config.siteName, url: `${config.siteUrl}/`,
+    logo: { "@type": "ImageObject", url: `${config.siteUrl}/static/img/icon-512.png`, width: 512, height: 512 },
+    description: config.tagline, publishingPrinciples: `${config.siteUrl}/over-ons`, correctionsPolicy: `${config.siteUrl}/over-ons`,
+    ...(config.contactEmail ? { email: config.contactEmail } : {}),
+    ...(config.socialLinks.length ? { sameAs: config.socialLinks } : {}),
+  };
+}
+/** Kruimelpad als gestructureerde gegevens. crumbs: [[naam, pad], ...] */
+export function breadcrumbJsonld(crumbs) {
+  return { "@type": "BreadcrumbList", itemListElement: crumbs.map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: config.siteUrl + path })) };
+}
+
+export function layout({ title, description = config.tagline, canonical = "/", body, image = null, imageAlt = "", type = "website", noindex = false, jsonld = null, feed = null, head = "", active = null, preload = null }) {
   const fullTitle = title ? `${title} | ${config.siteName}` : `${config.siteName}: ${config.tagline}`;
   const url = config.siteUrl + canonical;
   const ogImage = image ? (image.startsWith("http") ? image : config.siteUrl + image) : `${config.siteUrl}/static/img/og.png`;
@@ -21,13 +36,21 @@ export function layout({ title, description = config.tagline, canonical = "/", b
 <title>${fullTitle}</title>
 <meta name="description" content="${description}">
 <link rel="canonical" href="${url}">
-${noindex ? raw('<meta name="robots" content="noindex,follow">') : ""}
+${raw(noindex ? '<meta name="robots" content="noindex,follow">' : '<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">')}
+${config.googleVerification ? html`<meta name="google-site-verification" content="${config.googleVerification}">` : ""}
+${config.bingVerification ? html`<meta name="msvalidate.01" content="${config.bingVerification}">` : ""}
+${preload ? html`<link rel="preload" as="image" href="${preload.src}"${preload.srcset ? raw(` imagesrcset="${esc(preload.srcset)}" imagesizes="${esc(preload.sizes || "100vw")}"`) : ""} fetchpriority="high">` : ""}
 <meta property="og:site_name" content="${config.siteName}">
 <meta property="og:type" content="${type}">
 <meta property="og:title" content="${title || config.siteName}">
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="${url}">
 <meta property="og:image" content="${ogImage}">
+${ogImage.includes("/media/") ? raw('<meta property="og:image:width" content="1200"><meta property="og:image:height" content="675">') : ""}
+${imageAlt ? html`<meta property="og:image:alt" content="${imageAlt}">` : ""}
+<meta name="twitter:image" content="${ogImage}">
+<meta name="twitter:title" content="${title || config.siteName}">
+<meta name="twitter:description" content="${description}">
 <meta property="og:locale" content="nl_NL">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#F7F4EE" media="(prefers-color-scheme: light)">
@@ -39,7 +62,7 @@ ${noindex ? raw('<meta name="robots" content="noindex,follow">') : ""}
 <link rel="stylesheet" href="/static/css/site.css?v=${ASSET_V}">
 <link rel="alternate" type="application/rss+xml" title="${config.siteName}" href="${feed || "/feed.xml"}">
 <script>try{var t=localStorage.getItem("jv-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-${jsonld ? raw(`<script type="application/ld+json">${JSON.stringify(jsonld).replace(/</g, "\\u003c")}</script>`) : ""}
+${jsonld ? raw(`<script type="application/ld+json">${JSON.stringify(Array.isArray(jsonld) ? { "@context": "https://schema.org", "@graph": jsonld } : jsonld).replace(/</g, "\\u003c")}</script>`) : ""}
 ${raw(head)}
 </head>
 <body>
