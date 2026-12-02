@@ -223,3 +223,8 @@ body.admin { background: var(--bg); }
 .live-admin-list li { padding: 8px 10px; border: 1px solid var(--soft-line); border-radius: 8px; }
 .live-admin-list li.important { border-color: #E8102E; }
 .live-admin-list form.inline { display: inline; margin-left: 6px; }
+.p2k-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.p2k-list li { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--soft-line); }
+.p2k-list li.lvl3 { border-color: #E8102E; background: color-mix(in oklab, #E8102E 7%, transparent); }
+.p2k-kind { font-weight: 800; }
+.p2k-list form.inline { display: inline; margin-left: 6px; }

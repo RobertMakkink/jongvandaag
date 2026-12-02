@@ -467,9 +467,15 @@ app.post("/redactie/account", (req, res) => {
 app.get("/redactie/radar", (req, res) => {
   const filter = ["alles", "missen", "groot"].includes(req.query.f) ? req.query.f : "missen";
   const hours = [3, 12, 24].includes(Number(req.query.uren)) ? Number(req.query.uren) : 12;
-  sendAdmin(req, res, AS.radarPage({ clusters: R.clustersForAdmin({ hours, filter }), feeds: R.feedStatus(), filter, hours, lastScan: R.lastScan(), msg: String(req.query.msg || "") }));
+  sendAdmin(req, res, AS.radarPage({ clusters: R.clustersForAdmin({ hours, filter }), feeds: R.feedStatus(), filter, hours, lastScan: R.lastScan(), msg: String(req.query.msg || ""), incidents: P2K.incidentsForAdmin({ hours: 6 }), p2000Scan: P2K.lastP2000Scan() }));
 });
 app.post("/redactie/radar/weg", (req, res) => { R.dismissCluster(Number(req.body.id)); res.redirect(303, "/redactie/radar"); });
+app.post("/redactie/radar/p2000", async (req, res) => {
+  const inc = db.prepare("SELECT * FROM p2000_incidents WHERE id = ?").get(Number(req.body.id));
+  if (inc && req.body.action === "weg") P2K.dismissIncident(inc.id);
+  if (inc && req.body.action === "schrijf") { const { breakingFromIncident } = await import("./pipeline.js"); breakingFromIncident(inc).catch(() => {}); }
+  res.redirect(303, `/redactie/radar${req.body.action === "schrijf" ? `?msg=${encodeURIComponent("Breaking-bericht wordt geschreven; over een minuut in Snel keuren.")}` : ""}`);
+});
 // Vrije bron (politie, OM, overheid) nu laten schrijven: komt in Snel keuren
 app.post("/redactie/radar/schrijf", (req, res) => {
   const id = Number(req.body.item);

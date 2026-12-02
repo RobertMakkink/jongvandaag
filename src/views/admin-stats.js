@@ -213,13 +213,23 @@ export function ipPage(ip, rows, block) {
 
 // ---------- Nieuwsradar ----------
 const SOURCE_NAMES = { politie: "politie.nl", om: "OM", rijksoverheid: "Rijksoverheid", knmi: "KNMI" };
-export function radarPage({ clusters, feeds, filter, hours, lastScan, msg }) {
+export function radarPage({ clusters, feeds, filter, hours, lastScan, msg, incidents = [], p2000Scan = null }) {
   const chip = (on, href, label) => html`<a class="fchip${on ? " on" : ""}" href="${href}">${label}</a>`;
   const q = (f, u) => `/redactie/radar?f=${f}&uren=${u}`;
   const broken = feeds.filter((f) => f.last_error);
   const body = html`
   <div class="adm-head"><h1>📡 Nieuwsradar</h1><span class="muted small">${lastScan ? `Laatst gecheckt ${timeAgo(lastScan)}` : "Start zodra de worker draait"} · ${feeds.length} nieuwssites, elke 3 minuten</span></div>
   ${msg ? html`<p class="notice notice-ok">${msg}</p>` : ""}
+  <section class="adm-card p2k-box">
+    <h2>🚨 112 live (P2000, laatste 6 uur)</h2>
+    ${!p2000Scan ? html`<p class="muted small">Nog geen P2000-ontvanger gekoppeld. Zie de README, kopje "P2000-ontvanger".</p>` : ""}
+    ${incidents.length ? html`<ul class="p2k-list">${incidents.map((i) => html`<li class="lvl${i.level}" id="p${i.id}">
+      <span class="p2k-kind">${i.level >= 3 ? "🔴" : "🟠"} ${i.kind}</span> <b>${i.town}</b>${i.street ? ` · ${i.street}` : ""}
+      <span class="muted small">${timeAgo(i.first_at)} · ${i.messages} alarmering${i.messages === 1 ? "" : "en"} · ${i.services.join(", ")}</span>
+      ${i.article_id ? html` <a class="small" href="/redactie/artikel/${i.article_id}">artikel →</a>`
+        : html`<form method="post" action="/redactie/radar/p2000" class="inline"><input type="hidden" name="id" value="${i.id}"><button class="btn btn-ghost btn-sm" name="action" value="schrijf">⚡ Breaking-bericht</button><button class="btn btn-ghost btn-sm" name="action" value="weg">Weg</button></form>`}
+    </li>`)}</ul>` : p2000Scan ? html`<p class="muted small">Geen ernstige meldingen.</p>` : ""}
+  </section>
   <p class="muted small">Wat publiceren NOS en de regionale omroepen? Alleen voor de redactie: koppen en links, er wordt niets overgenomen. Staat iets op 3 of meer sites en hebben wij het nog niet, dan krijg je een melding.</p>
   <div class="lr-filters">
     <div class="frow"><span class="flabel">Toon</span>${chip(filter === "missen", q("missen", hours), "Nog niet bij ons")}${chip(filter === "groot", q("groot", hours), "Op 2+ sites")}${chip(filter === "alles", q("alles", hours), "Alles")}</div>
