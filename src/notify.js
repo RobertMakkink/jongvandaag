@@ -56,6 +56,16 @@ export async function notifyEditor(article, { breaking = false } = {}) {
   }
 }
 
+/** Algemene melding aan de redactie (bv. onderzoek klaar, Woo-termijn verlopen). */
+export async function notifyRedactie({ title, message, click = null, priority = 3 }) {
+  if (!config.ntfyUrl) return;
+  try {
+    const u = new URL(config.ntfyUrl);
+    await fetch(u.origin, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ topic: u.pathname.replace(/^\/+|\/+$/g, ""), title, message, click: click || undefined, priority, tags: ["mag"] }) });
+  } catch (e) { console.error("melding mislukt:", e.message); }
+}
+
 /** Ernstige P2000-alarmering: meteen een melding, met hoogste prioriteit. */
 export async function notifyIncident(inc) {
   if (!config.ntfyUrl) return;

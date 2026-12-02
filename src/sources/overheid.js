@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS gov_feeds (
   checked_at TEXT
 );
 `);
+if (!new Set(db.prepare("PRAGMA table_info(gov_feeds)").all().map((c) => c.name)).has("woo_url")) db.exec("ALTER TABLE gov_feeds ADD COLUMN woo_url TEXT");
 
 const UA = () => ({ "user-agent": config.userAgent, accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" });
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@" });
@@ -48,6 +49,7 @@ export async function loadOrganisations() {
     const o = m[0];
     const name = (/<p:naam>([^<]*)<\/p:naam>/.exec(o) || [])[1]?.replace(/&#39;/g, "'").replace(/&amp;/g, "&");
     const site = (/<p:internetadres><p:url>([^<]*)<\/p:url>/.exec(o) || [])[1];
+    const wooUrl = (/<p:wooVerzoek><p:url>([^<]*)<\/p:url>/.exec(o) || [])[1] || null;
     if (!name || !site) continue;
     const head = o.slice(0, 2500);
     let kind = null, place = null;
@@ -61,7 +63,7 @@ export async function loadOrganisations() {
       kind = "provincie"; place = p.name;
     } else if (/^Veiligheidsregio\s(?!&)/.test(name) && !/<p:eindDatum>/.test(head)) kind = "veiligheidsregio";
     else if (/^(GGD\b|Gemeentelijke Gezondheidsdienst)/i.test(name) && !/<p:eindDatum>/.test(head)) kind = "ggd";
-    if (kind) out.push({ org: name, kind, place, site: site.replace(/\/+$/, "") });
+    if (kind) out.push({ org: name, kind, place, site: site.replace(/\/+$/, ""), wooUrl });
   }
   return out;
 }
@@ -141,9 +143,9 @@ export async function discoverAll({ log = console.log, only = null, concurrency 
   let orgs = await loadOrganisations();
   if (only) orgs = orgs.filter((o) => o.kind === only || o.org.toLowerCase().includes(String(only).toLowerCase()));
   log(`${orgs.length} organisaties uit het overheidsregister.`);
-  const save = db.prepare(`INSERT INTO gov_feeds (org, kind, place_name, site, feed_url, license, license_note, checked_at, last_error) VALUES (?,?,?,?,?,?,?,?,?)
+  const save = db.prepare(`INSERT INTO gov_feeds (org, kind, place_name, site, feed_url, license, license_note, checked_at, last_error, woo_url) VALUES (?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(org) DO UPDATE SET kind = excluded.kind, place_name = excluded.place_name, site = excluded.site, feed_url = excluded.feed_url,
-      license = excluded.license, license_note = excluded.license_note, checked_at = excluded.checked_at, last_error = excluded.last_error`);
+      license = excluded.license, license_note = excluded.license_note, checked_at = excluded.checked_at, last_error = excluded.last_error, woo_url = excluded.woo_url`);
   let done = 0;
   const queue = [...orgs];
   await Promise.all(Array.from({ length: concurrency }, async () => {
@@ -151,7 +153,7 @@ export async function discoverAll({ log = console.log, only = null, concurrency 
       const o = queue.shift();
       const f = await findFeed(o.site);
       const lic = f.feed ? await checkLicense(f.base, f.home) : { license: null, note: null };
-      save.run(o.org, o.kind, o.place, o.site, f.feed || null, lic.license, lic.note, new Date().toISOString(), f.error || null);
+      save.run(o.org, o.kind, o.place, o.site, f.feed || null, lic.license, lic.note, new Date().toISOString(), f.error || null, o.wooUrl || null);
       if (++done % 20 === 0) log(`${done}/${orgs.length} nagekeken`);
     }
   }));

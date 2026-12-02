@@ -17,6 +17,8 @@ export const viewer = { name: "", role: "" };
 export function shell(title, body, active = "", { refresh = 0 } = {}) {
   const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
   const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
+  let researchTodo = 0;
+  try { researchTodo = db.prepare("SELECT COUNT(*) n FROM research_topics WHERE status IN ('woo-nodig','concept') OR (status = 'woo-verstuurd' AND woo_deadline < ?)").get(new Date().toISOString()).n; } catch { /* nog geen onderzoek */ }
   let radarMissing = 0;
   try { radarMissing = db.prepare("SELECT COUNT(*) n FROM radar_clusters WHERE sites >= 3 AND article_id IS NULL AND dismissed = 0 AND last_seen >= ?").get(new Date(Date.now() - 12 * 3600_000).toISOString()).n; } catch { /* radar nog niet gestart */ }
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,6 +32,7 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
     <a href="/redactie/snel" class="${active === "snel" ? "on" : ""}">⚡ Snel keuren${n ? html` <b>${n}</b>` : ""}</a>
     <a href="/redactie/lijst" class="${active === "lijst" ? "on" : ""}">☰ Lijst keuren</a>
     <a href="/redactie/nieuw" class="${active === "nieuw" ? "on" : ""}">✍️ Nieuw artikel</a>
+    <a href="/redactie/onderzoek" class="${active === "onderzoek" ? "on" : ""}">🔎 Onderzoek${researchTodo ? html` <b>${researchTodo}</b>` : ""}</a>
     <a href="/redactie/radar" class="${active === "radar" ? "on" : ""}">📡 Radar${radarMissing ? html` <b>${radarMissing}</b>` : ""}</a>
     <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren</a>
     <a href="/redactie?status=published" class="${active === "published" ? "on" : ""}">Online</a>

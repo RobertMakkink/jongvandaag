@@ -384,3 +384,4 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .prose a.place-link { text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: var(--c, var(--accent)); text-underline-offset: 3px; }
 .cat-hero .crumbs { margin-bottom: 8px; color: inherit; opacity: .9; }
 .cat-hero .crumbs a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.sticker-research { background: #141218; color: #fff; }

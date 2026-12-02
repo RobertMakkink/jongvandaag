@@ -20,6 +20,8 @@ import { createDraft, processItemNow, draftFromNotes } from "./pipeline.js";
 import * as P2K from "./p2000.js";
 import { onSevereIncident } from "./breaking.js";
 import * as U from "./users.js";
+import * as RS from "./research.js";
+import * as AR from "./views/admin-research.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -329,6 +331,76 @@ function auth(req, res, next) {
   res.set("WWW-Authenticate", 'Basic realm="Redactie", charset="UTF-8"').status(401).send("Inloggen vereist");
 }
 app.use("/redactie", auth);
+
+// ---------- Redactie: onderzoek ----------
+const researchBusy = new Map(); // wat de AI nu doet (bedenken / onderzoeken)
+app.get("/redactie/onderzoek", (req, res) => {
+  const all = db.prepare("SELECT * FROM research_topics ORDER BY score DESC, id DESC").all();
+  const ideas = all.filter((t) => t.status === "idee" && !t.claimed_by);
+  sendAdmin(req, res, AR.researchPage({
+    best: ideas.slice(0, 5), more: ideas.slice(5),
+    active: all.filter((t) => !["gepubliceerd", "gestopt"].includes(t.status) && !(t.status === "idee" && !t.claimed_by)).sort((a, b) => (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at)),
+    done: all.filter((t) => ["gepubliceerd", "gestopt"].includes(t.status)),
+    me: req.editor, msg: String(req.query.msg || ""), busy: [...researchBusy.values()].join(", "),
+  }));
+});
+app.post("/redactie/onderzoek/bedenk", (req, res) => {
+  if (!config.anthropicKey) return res.redirect(303, `/redactie/onderzoek?msg=${encodeURIComponent("Daarvoor is ANTHROPIC_API_KEY nodig.")}`);
+  if (!researchBusy.has("bedenk")) {
+    researchBusy.set("bedenk", "onderwerpen bedenken");
+    RS.generateTopics().then((n) => console.log(`onderzoek: ${n} onderwerpen bedacht`)).catch((e) => console.error("onderwerpen:", e.message)).finally(() => researchBusy.delete("bedenk"));
+  }
+  res.redirect(303, "/redactie/onderzoek");
+});
+app.post("/redactie/onderzoek/nieuw", (req, res) => {
+  const r = db.prepare("INSERT INTO research_topics (title, why, approach, created_by, claimed_by, claimed_at, status, updated_at) VALUES (?,?,?,?,?,?, 'bezig', ?)")
+    .run(String(req.body.title || "").trim().slice(0, 200), String(req.body.why || "").trim().slice(0, 1000), ["data", "woo", "beide", "rondvraag"].includes(req.body.approach) ? req.body.approach : "data", req.editor, req.editor, new Date().toISOString(), new Date().toISOString());
+  res.redirect(303, `/redactie/onderzoek/${r.lastInsertRowid}`);
+});
+app.get("/redactie/onderzoek/:id", (req, res, next) => {
+  const t = db.prepare("SELECT * FROM research_topics WHERE id = ?").get(Number(req.params.id));
+  if (!t) return next();
+  sendAdmin(req, res, AR.researchDetailPage(t, { me: req.editor, msg: String(req.query.msg || "") }));
+});
+app.post("/redactie/onderzoek/:id", (req, res, next) => {
+  const t = db.prepare("SELECT * FROM research_topics WHERE id = ?").get(Number(req.params.id));
+  if (!t) return next();
+  const now = new Date().toISOString();
+  const b = req.body;
+  const back = (msg = "", toList = false) => res.redirect(303, `${toList ? "/redactie/onderzoek" : `/redactie/onderzoek/${t.id}`}${msg ? `?msg=${encodeURIComponent(msg)}` : ""}`);
+  switch (b.action) {
+    case "claim":
+      db.prepare("UPDATE research_topics SET claimed_by = ?, claimed_at = ?, status = CASE WHEN status = 'idee' THEN 'bezig' ELSE status END, updated_at = ? WHERE id = ?").run(req.editor, now, now, t.id);
+      return back(`Je hebt "${t.title}" opgepakt.`, true);
+    case "unclaim":
+      db.prepare("UPDATE research_topics SET claimed_by = NULL, claimed_at = NULL, status = CASE WHEN status = 'bezig' THEN 'idee' ELSE status END, updated_at = ? WHERE id = ?").run(now, t.id);
+      return back("", true);
+    case "ai":
+      if (!config.anthropicKey) return back("Daarvoor is ANTHROPIC_API_KEY nodig.", true);
+      if (!researchBusy.has(`t${t.id}`)) {
+        researchBusy.set(`t${t.id}`, `onderzoekt "${t.title.slice(0, 50)}"`);
+        RS.runResearch(t.id).then((r) => console.log(`onderzoek ${t.id}: ${r.ok ? `concept ${r.articleId}` : "geen artikel"}`)).catch((e) => console.error(`onderzoek ${t.id}:`, e.message)).finally(() => researchBusy.delete(`t${t.id}`));
+      }
+      return back("De AI is begonnen. Dat duurt een paar minuten; je krijgt een melding als het concept klaar is.", true);
+    case "save":
+      db.prepare("UPDATE research_topics SET status = ?, plan = ?, notes = ?, updated_at = ? WHERE id = ?").run(RS.STATUSES[b.status] ? b.status : t.status, String(b.plan || "").slice(0, 3000), String(b.notes || "").slice(0, 20000), now, t.id);
+      return back("Opgeslagen.");
+    case "woo-org":
+      db.prepare("UPDATE research_topics SET woo_org = ?, woo_docs = ?, woo_letter = NULL, updated_at = ? WHERE id = ?").run(String(b.woo_org || "").slice(0, 200), String(b.woo_docs || "").slice(0, 3000), now, t.id);
+      return back("Brief bijgewerkt.");
+    case "woo-sent": {
+      const sent = new Date(`${String(b.sent || now.slice(0, 10))}T12:00:00Z`);
+      const deadline = new Date(sent.getTime() + 28 * 86400_000);
+      db.prepare("UPDATE research_topics SET status = 'woo-verstuurd', woo_sent_at = ?, woo_deadline = ?, woo_reminded = 0, claimed_by = COALESCE(claimed_by, ?), updated_at = ? WHERE id = ?").run(sent.toISOString(), deadline.toISOString(), req.editor, now, t.id);
+      return back(`Termijn loopt tot ${deadline.toLocaleDateString("nl-NL")}. Je krijgt een melding als die verloopt.`);
+    }
+    case "woo-extend":
+      db.prepare("UPDATE research_topics SET woo_deadline = ?, woo_reminded = 0, updated_at = ? WHERE id = ?").run(new Date(Date.parse(t.woo_deadline || now) + 14 * 86400_000).toISOString(), now, t.id);
+      return back("Termijn met 2 weken verlengd.");
+    default:
+      return back();
+  }
+});
 
 // ---------- Redactie: gebruikers ----------
 const onlyAdmin = (req, res, next) => (req.role === "beheerder" ? next() : res.status(403).type("html").send("Alleen voor beheerders."));

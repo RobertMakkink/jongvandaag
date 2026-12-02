@@ -138,7 +138,7 @@ export function article(a, { preview = false } = {}) {
   ${preview ? html`<div class="preview-bar">Voorbeeld: dit artikel staat nog niet online (${a.status}).</div>` : ""}
   <header class="article-head">
     <nav class="crumbs crumbs-article" aria-label="Kruimelpad"><a href="/">Voorpagina</a><span>/</span><a href="/rubriek/${a.category}">${c.long}</a>${prim ? html`<span>/</span><a href="/${prim.slug}">${prim.name}</a>` : ""}</nav>
-    <div class="meta">${sticker(a.category)}${demoBadge(a)}${placeList.filter((p) => p.type !== "provincie").slice(0, 3).map(placeTag)}</div>
+    <div class="meta">${a.kind === "onderzoek" ? html`<span class="sticker sticker-research">🔎 Onderzoek</span>` : ""}${sticker(a.category)}${demoBadge(a)}${placeList.filter((p) => p.type !== "provincie").slice(0, 3).map(placeTag)}</div>
     <h1>${a.title}</h1>
     <p class="article-dek">${a.dek}</p>
     <div class="byline">

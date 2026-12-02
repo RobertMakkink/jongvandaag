@@ -445,3 +445,25 @@ Wat de site ermee doet:
    `@reboot SITE=https://jongvandaag.nl TOKEN=<de sleutel> bash /home/<jij>/jongvandaag/scripts/p2000-ontvanger.sh >> /tmp/p2000.log 2>&1`
 
 Heb je toestemming van een P2000-dienst om hun feed te gebruiken (sommige bieden een betaald abonnement), zet die dan in `P2000_FEED=` (RSS). Uitzetten: `P2000=uit`. Alleen meldingen, geen automatisch bericht: `P2000_ARTIKEL=uit`.
+
+## Onderzoek (🔎 in de redactie)
+
+- **Onderwerpen**: klik op "Nieuwe onderwerpen laten bedenken". De AI bedenkt er 15 op basis van het nieuws, de radar en lezerstips, en geeft ze een score (impact, jongeren, haalbaarheid). Je ziet alleen de beste 5; de rest staat onder "andere ideeën".
+- **Claimen**: "🙋 Ik pak dit op" zet jouw naam erbij. Alleen de redactie ziet dat, bezoekers niet.
+- **AI-onderzoek**: elke ochtend (na 6 uur) doet de AI zelf één onderzoek met CBS-cijfers, ons eigen archief (politie, OM, rechtbanken, gemeenten, Kamer) en officiële websites. Het resultaat komt als **concept** in Snel keuren, met "Zo hebben we dit onderzocht" en de bronnen. Jullie checken het en zetten het online. Ook per onderwerp te starten met "🤖 Laat AI onderzoeken". Kosten: ongeveer 1 tot 3 dollar per onderzoek. Aantal per dag: `ONDERZOEK_PER_DAG=1` in `.env` (0 = uit).
+- **Woo-verzoeken**: heeft een onderzoek documenten nodig die niet openbaar zijn, dan zet de AI het op "Woo-verzoek nodig" met een kant-en-klare brief. Waar je het verzoek indient, haalt de site uit het overheidsregister. Klik na versturen op "Verstuurd": de site houdt de termijn bij (4 weken, +2 bij verdaging) en stuurt een melding als die verloopt, met een ingebrekestelling klaar.
+
+Waarom de redactie de onderzoeken checkt: een onthulling die niet klopt over een gemeente, bedrijf of persoon is smaad, en daar ben jij als uitgever verantwoordelijk voor. Goed gecheckt onderzoek maakt je juist geloofwaardig.
+
+## Nieuwe bronnen en instellingen
+
+| Instelling in `.env` | Wat |
+|---|---|
+| `NS_API_KEY=` | Gratis sleutel van apiportal.ns.nl (product "Ns-App"): treinstoringen direct op de site |
+| `ONDERZOEK_PER_DAG=1` | Aantal AI-onderzoeken per dag (0 = uit) |
+| `P2000_TOKEN=` | Geheime sleutel voor de eigen P2000-ontvanger |
+| `RADAR_FEEDS=` | Extra feeds voor de radar, bv. lokale nieuwssites: `Naam|https://.../rss,...` |
+
+Gemeenten, provincies, veiligheidsregio's en GGD'en: draai één keer `docker compose run --rm web npm run -s overheidsfeeds` (duurt 10-20 minuten). Daarna haalt de site hun nieuws vanzelf op.
+
+Redactieleden toevoegen: **👥 Gebruikers** in de redactie (alleen voor beheerders).
