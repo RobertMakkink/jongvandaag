@@ -26,6 +26,7 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
   <nav class="adm-nav">
     <a href="/redactie/snel" class="${active === "snel" ? "on" : ""}">⚡ Snel keuren${n ? html` <b>${n}</b>` : ""}</a>
     <a href="/redactie/lijst" class="${active === "lijst" ? "on" : ""}">☰ Lijst keuren</a>
+    <a href="/redactie/nieuw" class="${active === "nieuw" ? "on" : ""}">✍️ Nieuw artikel</a>
     <a href="/redactie/radar" class="${active === "radar" ? "on" : ""}">📡 Radar${radarMissing ? html` <b>${radarMissing}</b>` : ""}</a>
     <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren</a>
     <a href="/redactie?status=published" class="${active === "published" ? "on" : ""}">Online</a>

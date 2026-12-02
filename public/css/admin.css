@@ -182,3 +182,10 @@ body.admin { background: var(--bg); }
 .radar-new .form { margin-top: 10px; }
 .quick-dup { background: #FFE1DA; color: #5A1A0A; border: 2px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; font-size: 15px; }
 .quick-dup a { color: inherit; }
+
+/* Nieuw artikel */
+.new-article .mode { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border: 0; padding: 0; margin: 0 0 6px; }
+.mode-opt { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 2px solid var(--soft-line); border-radius: 12px; cursor: pointer; }
+.mode-opt:has(input:checked) { border-color: var(--line); background: var(--bg-2); }
+.mode-opt input { margin-top: 4px; }
+@media (max-width: 640px) { .new-article .mode { grid-template-columns: 1fr; } }

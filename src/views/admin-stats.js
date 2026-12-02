@@ -217,7 +217,6 @@ export function radarPage({ clusters, feeds, filter, hours, lastScan, msg }) {
   const chip = (on, href, label) => html`<a class="fchip${on ? " on" : ""}" href="${href}">${label}</a>`;
   const q = (f, u) => `/redactie/radar?f=${f}&uren=${u}`;
   const broken = feeds.filter((f) => f.last_error);
-  const catOptions = Object.entries(CATEGORIES).map(([k, c]) => html`<option value="${k}">${c.emoji} ${c.label}</option>`);
   const body = html`
   <div class="adm-head"><h1>📡 Nieuwsradar</h1><span class="muted small">${lastScan ? `Laatst gecheckt ${timeAgo(lastScan)}` : "Start zodra de worker draait"} · ${feeds.length} nieuwssites, elke 3 minuten</span></div>
   ${msg ? html`<p class="notice notice-ok">${msg}</p>` : ""}
@@ -226,13 +225,7 @@ export function radarPage({ clusters, feeds, filter, hours, lastScan, msg }) {
     <div class="frow"><span class="flabel">Toon</span>${chip(filter === "missen", q("missen", hours), "Nog niet bij ons")}${chip(filter === "groot", q("groot", hours), "Op 2+ sites")}${chip(filter === "alles", q("alles", hours), "Alles")}</div>
     <div class="frow"><span class="flabel">Periode</span>${[3, 12, 24].map((u) => chip(hours === u, q(filter, u), `${u} uur`))}</div>
   </div>
-  <details class="adm-card radar-new"><summary><b>✍️ Zelf een artikel schrijven</b></summary>
-    <form method="post" action="/redactie/nieuw" class="form">
-      <div class="form-2"><label>Werktitel<input name="title" required maxlength="140" placeholder="bv. Nieuwe fietsenstalling bij station Almere"></label>
-      <label>Rubriek<select name="category">${catOptions}</select></label></div>
-      <button class="btn" type="submit">Begin met schrijven</button>
-    </form>
-  </details>
+  <p><a class="btn" href="/redactie/nieuw">✍️ Zelf een artikel maken</a></p>
   ${clusters.length ? html`<div class="radar-list">${clusters.map((c) => html`
     <article class="radar-item${c.sites >= 3 ? " hot" : ""}${c.article_id ? " have" : ""}" id="c${c.id}">
       <div class="radar-top">
@@ -247,8 +240,7 @@ export function radarPage({ clusters, feeds, filter, hours, lastScan, msg }) {
         ${c.source_item_id && c.source_status !== "done" ? html`<form method="post" action="/redactie/radar/schrijf"><input type="hidden" name="item" value="${c.source_item_id}">
           <button class="btn" type="submit">⚡ Maak artikel van vrije bron</button></form>
           <span class="small">Vrije bron gevonden (${SOURCE_NAMES[c.source_name] || c.source_name}): <a href="${c.source_url}" target="_blank" rel="noopener noreferrer">${c.source_title}</a></span>` : ""}
-        <form method="post" action="/redactie/nieuw"><input type="hidden" name="title" value="${c.title}"><input type="hidden" name="category" value="binnenland">
-          <button class="btn btn-ghost" type="submit">✍️ Zelf schrijven</button></form>
+        <a class="btn btn-ghost" href="/redactie/nieuw?title=${encodeURIComponent(c.title)}">✍️ Zelf schrijven</a>
         <form method="post" action="/redactie/radar/weg"><input type="hidden" name="id" value="${c.id}"><button class="btn btn-ghost btn-sm" type="submit">Niet voor ons</button></form>
       </div>`}
     </article>`)}</div>` : html`<p class="adm-empty">Niks te zien in deze periode.${lastScan ? "" : " De radar start zodra de worker draait (na de update)."}</p>`}
@@ -258,4 +250,28 @@ export function radarPage({ clusters, feeds, filter, hours, lastScan, msg }) {
     <p class="muted small">AD, NU.nl, RTL, Telegraaf, Volkskrant en NRC blokkeren automatisch lezen; die slaan we over. Extra feeds toevoegen kan met RADAR_FEEDS in .env.</p>
   </details>`;
   return shell("Nieuwsradar", body, "radar", { refresh: 120 });
+}
+
+// ---------- Zelf een artikel maken ----------
+export function newArticlePage({ msg = "", title = "" } = {}) {
+  const cats = Object.entries(CATEGORIES).map(([k, c]) => html`<option value="${k}">${c.emoji} ${c.long}</option>`);
+  const body = html`
+  <h1>✍️ Nieuw artikel</h1>
+  ${msg ? html`<p class="notice">${msg}</p>` : ""}
+  <form method="post" action="/redactie/nieuw" class="form adm-card new-article" data-new-article>
+    <fieldset class="mode">
+      <label class="mode-opt"><input type="radio" name="mode" value="ai" checked> <span><b>🤖 Uitwerken met AI</b><br><small>Jij geeft de feiten (wat, waar, wanneer, wie), de AI schrijft het artikel in onze stijl. Jij leest het daarna na.</small></span></label>
+      <label class="mode-opt"><input type="radio" name="mode" value="zelf"> <span><b>✍️ Helemaal zelf schrijven</b><br><small>Je schrijft kop, intro en tekst zelf.</small></span></label>
+    </fieldset>
+    <label>Kop of werktitel<input name="title" value="${title}" maxlength="140" placeholder="bv. Nieuwe skatebaan in Almere Haven"></label>
+    <div class="form-2">
+      <label>Rubriek<select name="category"><option value="auto">Laat AI kiezen</option>${cats}</select></label>
+      <label>Plaats <small>(optioneel)</small><input name="place" maxlength="80" placeholder="bv. Almere"></label>
+    </div>
+    <label>Aantekeningen of tekst <small>(feiten die je zelf weet of hebt nagevraagd; geen tekst van andere nieuwssites)</small>
+      <textarea name="notes" rows="12" placeholder="bv. Gemeente opent zaterdag 14 december om 14.00 uur een nieuwe skatebaan bij het Havenhoofd. Kosten 250.000 euro. Jongerenraad heeft ontwerp mee bedacht. Wethouder X opent. Er is een skate-wedstrijd met prijzen."></textarea></label>
+    <button class="btn" type="submit">Maak concept</button>
+    <p class="muted small">Het artikel komt eerst bij <a href="/redactie?status=draft">Concepten</a>. Daar kun je alles aanpassen, een foto kiezen en het online zetten. Uitwerken met AI duurt ongeveer 30 seconden.</p>
+  </form>`;
+  return shell("Nieuw artikel", body, "nieuw");
 }

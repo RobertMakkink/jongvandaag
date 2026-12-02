@@ -1,5 +1,6 @@
-// Alle nieuwsbronnen. Alleen bronnen met een vrije licentie (CC0), zodat herschrijven en publiceren
-// zonder bronvermelding mag. Elke bron is gecontroleerd op de copyrightpagina van de site zelf.
+// Alle nieuwsbronnen. Alleen bronnen die hergebruik toestaan: CC0 (politie, Rijksoverheid, KNMI), overheden
+// zonder voorbehoud (art. 15b Auteurswet), uitspraken (art. 11), open data, en bronnen die alleen naamsvermelding
+// vragen (CBS, EU, RIVM: de schrijver noemt hen dan in de tekst). Zie sources/extra.js en sources/overheid.js.
 //
 // Aan/uit zetten: SOURCES in .env (namen met komma's), of "alles" voor alle bronnen.
 // Een nieuwe bron toevoegen? Staat de site op het Rijksoverheid-platform (dezelfde opmaak als
@@ -8,6 +9,8 @@ import * as politie from "./politie.js";
 import * as rijksoverheid from "./rijksoverheid.js";
 import * as knmi from "./knmi.js";
 import { rijksSource } from "./rijksplatform.js";
+import * as overheid from "./overheid.js";
+import { cbs, rivm, eu, europarl, rechtspraak, aardbeving, nlalert, ns, tweedekamer } from "./extra.js";
 
 export const RIJKS = [
   // sleutel, website, naam (alleen intern zichtbaar)
@@ -27,11 +30,13 @@ export const RIJKS = [
   ["koninklijkhuis", "www.koninklijkhuis.nl", "Koninklijk Huis"],
 ];
 
-export const SOURCES = { politie, rijksoverheid, knmi };
+export const SOURCES = { politie, rijksoverheid, knmi, overheid, nlalert, aardbeving, ns, rechtspraak, tweedekamer, cbs, rivm, eu, europarl };
 for (const [key, host, label] of RIJKS) SOURCES[key] = rijksSource({ key, host, label });
 
 export const SOURCE_LABELS = Object.fromEntries([
-  ["politie", "Politie"], ["rijksoverheid", "Rijksoverheid"], ["knmi", "KNMI"], ["demo", "Demo"], ["p2000", "Alarmering hulpdiensten (P2000)"],
+  ["politie", "Politie"], ["rijksoverheid", "Rijksoverheid"], ["knmi", "KNMI"], ["demo", "Demo"], ["p2000", "Alarmering hulpdiensten (P2000)"], ["redactie", "Eigen redactie"], ["overheid", "Gemeente, provincie, veiligheidsregio of GGD"], ["nlalert", "NL-Alert"],
+  ["aardbeving", "KNMI (aardbevingen)"], ["ns", "NS"], ["rechtspraak", "Rechtspraak"], ["tweedekamer", "Tweede Kamer"], ["cbs", "CBS"], ["rivm", "RIVM"],
+  ["eu", "Europese Commissie"], ["europarl", "Europees Parlement"],
   ...RIJKS.map(([k, , l]) => [k, l]),
 ]);
 

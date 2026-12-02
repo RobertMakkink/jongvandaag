@@ -8,6 +8,7 @@ import { resolveName, reverseGeocode, findInText, expand, bySlug, byId } from ".
 import { slugify, nlDay } from "./util.js";
 import { notifyEditor, onPublished } from "./notify.js";
 import { findDuplicate } from "./dedupe.js";
+import { isNewsworthy } from "./prefilter.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -16,15 +17,17 @@ export function activeSources() {
   return config.sources.includes("alles") ? ALL_SOURCES : config.sources;
 }
 
+// Deze bronnen zijn altijd "snel" (elke paar minuten): waarschuwingen en storingen zijn alleen vers nieuws
+const ALWAYS_FAST = ["nlalert", "aardbeving", "ns"];
 export function isFast(name) {
-  return config.fastSources.includes(name);
+  return config.fastSources.includes(name) || ALWAYS_FAST.includes(name);
 }
 
 /** Haalt nieuwe berichten op uit de opgegeven bronnen (standaard: alle actieve bronnen). */
 export async function ingest(names = activeSources()) {
   const known = db.prepare("SELECT 1 FROM source_items WHERE source = ? AND source_uid = ?");
-  const insert = db.prepare(`INSERT OR IGNORE INTO source_items (source, source_uid, url, title, text, area, lat, lon, published_at)
-    VALUES (?,?,?,?,?,?,?,?,?)`);
+  const insert = db.prepare(`INSERT OR IGNORE INTO source_items (source, source_uid, url, title, text, area, lat, lon, published_at, credit, org)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
   let added = 0;
   for (const name of names) {
     const src = SOURCES[name];
@@ -32,8 +35,13 @@ export async function ingest(names = activeSources()) {
     try {
       const items = await src.fetchLatest({ isKnown: (i) => !!known.get(i.source, i.source_uid), maxAgeHours: config.maxItemAgeHours });
       for (const i of items) {
-        const r = insert.run(i.source, i.source_uid, i.url, i.title, i.text, i.area, i.lat, i.lon, i.published_at);
+        const r = insert.run(i.source, i.source_uid, i.url, i.title, i.text, i.area ?? null, i.lat ?? null, i.lon ?? null, i.published_at, i.credit || null, i.org || null);
         added += Number(r.changes);
+        // Bronnen met veel ruis: eerst een goedkope check of het nieuws is
+        if (r.changes && src.prefilter) {
+          const ok = await isNewsworthy(i).catch(() => null);
+          if (ok === false) db.prepare("UPDATE source_items SET status = 'skipped', note = 'geen nieuws (voorfilter)' WHERE id = ?").run(Number(r.lastInsertRowid));
+        }
       }
       if (items.length) log(`bron ${name}: ${items.length} nieuw`);
     } catch (e) {
@@ -189,11 +197,30 @@ export async function breakingFromIncident(inc, { write = true } = {}) {
 }
 
 /** Nieuw concept dat de redactie zelf schrijft (komt pas online als de redacteur het goedkeurt). */
-export function createDraft({ title, category = "binnenland", body = "" }) {
+export function createDraft({ title, category = "binnenland", body = "", dek = "" }) {
   const now = new Date().toISOString();
   const r = db.prepare(`INSERT INTO articles (slug, title, dek, body, category, status, ai_label, updated_at) VALUES (?,?,?,?,?, 'draft', 0, ?)`)
-    .run(uniqueSlug(title || "concept"), String(title || "Nieuw artikel").slice(0, 140), "", body, category, now);
+    .run(uniqueSlug(title || "concept"), String(title || "Nieuw artikel").slice(0, 140), dek, body, category, now);
   return Number(r.lastInsertRowid);
+}
+
+/**
+ * De redacteur geeft eigen aantekeningen (feiten die hij/zij zelf weet of heeft nagevraagd);
+ * de AI maakt daar een artikel van in de stijl van de site. Wordt een concept: de redacteur leest het na.
+ */
+export async function draftFromNotes({ title, notes, category = null, place = "", editor = "" }) {
+  const item = { source: "redactie", title: title || "Aantekeningen van de redactie", text: `${notes}${place ? `\n\nPlaats: ${place}` : ""}`, area: place || null, published_at: new Date().toISOString(), org: `Redactie ${config.siteName}${editor ? ` (${editor})` : ""}` };
+  const res = await rewrite(item);
+  if (!res.ok) return { error: res.reason };
+  const a = res.article;
+  const id = createDraft({ title: a.title, category: category || a.category, body: a.body, dek: a.dek });
+  db.prepare("UPDATE articles SET emoji = ?, tags = ?, is_national = ?, image_query = ?, image_alt = ?, photo_subject = ?, photo_search = ?, photo_place = ? WHERE id = ?")
+    .run(a.emoji || "", JSON.stringify(a.tags || []), a.is_national ? 1 : 0, a.image_query || null, a.image_alt || null, a.photo_subject || null, a.photo_search || "", a.photo_place ? 1 : 0, id);
+  const places = await locate(item, a).catch(() => ({ ids: [], primary: null }));
+  const ins = db.prepare("INSERT OR IGNORE INTO article_places (article_id, place_id, primary_place) VALUES (?,?,?)");
+  for (const pid of places.ids) ins.run(id, pid, pid === places.primary ? 1 : 0);
+  try { const image = await photoFor({ ...a, id }, places.primary); if (image) setPhoto(id, image); } catch { /* foto later */ }
+  return { id };
 }
 
 /** Een bericht uit een vrije bron (politie, OM, overheid) nu meteen laten schrijven, bv. vanuit de nieuwsradar. */

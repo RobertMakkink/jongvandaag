@@ -16,7 +16,7 @@ import { imgSrc } from "./views/components.js";
 import * as ST from "./stats.js";
 import * as AS from "./views/admin-stats.js";
 import * as R from "./radar.js";
-import { createDraft, processItemNow } from "./pipeline.js";
+import { createDraft, processItemNow, draftFromNotes } from "./pipeline.js";
 import * as P2K from "./p2000.js";
 import { onSevereIncident } from "./breaking.js";
 
@@ -313,10 +313,19 @@ app.post("/redactie/radar/schrijf", (req, res) => {
   processItemNow(id).catch(() => {});
   res.redirect(303, `/redactie/radar?msg=${encodeURIComponent("Wordt geschreven. Over ongeveer een minuut staat het in Snel keuren (je krijgt een melding).")}`);
 });
-// Zelf een artikel schrijven (concept)
-app.post("/redactie/nieuw", (req, res) => {
+// Zelf een artikel maken: helemaal zelf schrijven, of eigen aantekeningen laten uitwerken door de AI
+app.get("/redactie/nieuw", (req, res) => sendAdmin(req, res, AS.newArticlePage({ msg: String(req.query.msg || ""), title: String(req.query.title || "").slice(0, 140) })));
+app.post("/redactie/nieuw", async (req, res) => {
   const category = CATEGORIES[req.body.category] ? req.body.category : "binnenland";
-  const id = createDraft({ title: String(req.body.title || "").trim() || "Nieuw artikel", category });
+  const title = String(req.body.title || "").trim().slice(0, 140);
+  const notes = String(req.body.notes || "").replace(/\r/g, "").trim().slice(0, 12000);
+  if (req.body.mode === "ai" && notes.length >= 30) {
+    if (!config.anthropicKey) return res.redirect(303, `/redactie/nieuw?msg=${encodeURIComponent("Uitwerken met AI kan pas als ANTHROPIC_API_KEY in .env staat.")}`);
+    const r = await draftFromNotes({ title, notes, category: req.body.category === "auto" ? null : category, place: String(req.body.place || "").trim().slice(0, 80), editor: req.editor }).catch((e) => ({ error: e.message }));
+    if (r.error) return res.redirect(303, `/redactie/nieuw?msg=${encodeURIComponent(`Uitwerken lukte niet: ${r.error}`)}`);
+    return res.redirect(303, `/redactie/artikel/${r.id}`);
+  }
+  const id = createDraft({ title: title || "Nieuw artikel", category, body: notes });
   res.redirect(303, `/redactie/artikel/${id}`);
 });
 
@@ -405,7 +414,7 @@ app.post("/redactie/artikel/:id", async (req, res, next) => {
     }
   }
   if (b.action === "approve") {
-    db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, ?), reviewed_by = ?, updated_at = ? WHERE id = ?").run(now, req.editor, now, a.id);
+    db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, created_at), reviewed_by = ?, updated_at = ? WHERE id = ?").run(req.editor, now, a.id);
     const fresh = DB.articleById(a.id);
     onPublished(fresh, DB.placesOf(a.id).map((r) => P.byId.get(r.place_id)?.slug).filter(Boolean));
   } else if (b.action === "reject") {
@@ -454,7 +463,7 @@ app.post("/redactie/lijst", (req, res) => {
       if (!id) continue;
       const a = DB.articleById(id);
       if (!a || !(a.status === "review" || (a.status === "published" && a.ai_label))) continue;
-      if (v === "ok") { db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, ?), reviewed_by = ?, updated_at = ? WHERE id = ?").run(now, req.editor, now, id); ok++; }
+      if (v === "ok") { db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, created_at), reviewed_by = ?, updated_at = ? WHERE id = ?").run(req.editor, now, id); ok++; }
       else if (v === "weg") { db.prepare("UPDATE articles SET status = 'rejected', reviewed_by = ?, updated_at = ? WHERE id = ?").run(req.editor, now, id); weg++; }
     }
   });
@@ -485,7 +494,7 @@ app.post("/redactie/snel/:id", (req, res) => {
   if (todo) {
     if (req.body.action === "approve") {
       const wasOnline = a.status === "published";
-      db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, ?), reviewed_by = ?, updated_at = ? WHERE id = ?").run(now, req.editor, now, id);
+      db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, created_at), reviewed_by = ?, updated_at = ? WHERE id = ?").run(req.editor, now, id);
       if (!wasOnline) onPublished(DB.articleById(id), DB.placesOf(id).map((r) => P.byId.get(r.place_id)?.slug).filter(Boolean));
     } else if (req.body.action === "reject") {
       db.prepare("UPDATE articles SET status = 'rejected', reviewed_by = ?, updated_at = ? WHERE id = ?").run(req.editor, now, id);

@@ -98,7 +98,7 @@ ${PHOTO_GUIDE.replace("Kies drie dingen:", "Vul photo_subject, photo_search en p
 export async function rewrite(item, opts = {}) {
   const c = getClient();
   const sourceBlock = [
-    `Afzender: ${SOURCE_LABELS[item.source] || item.source}`,
+    `Afzender: ${item.org || SOURCE_LABELS[item.source] || item.source}`,
     `Titel: ${item.title}`,
     item.area ? `Gebied: ${item.area}` : "",
     `Gepubliceerd: ${new Date(item.published_at).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`,
@@ -106,6 +106,12 @@ export async function rewrite(item, opts = {}) {
     item.text.slice(0, 12000),
   ].filter((l) => l !== "").join("\n");
 
+  const own = item.source === "redactie"
+    ? "\n\nDit zijn aantekeningen van onze eigen redactie (feiten die de redacteur zelf heeft nagevraagd). Werk ze uit tot een artikel. Niet overslaan; is het te weinig, schrijf dan een kort bericht."
+    : "";
+  const credit = item.credit
+    ? `\n\nUitzondering op de regel over bronnen: ${item.credit} vraagt om naamsvermelding. Noem daarom één keer in de tekst dat het nieuws van ${item.credit} komt, op een natuurlijke manier ("meldt ${item.credit}", "volgens ${item.credit}").`
+    : "";
   const p2000 = item.source === "p2000"
     ? "\n\nDit is een live alarmering van de hulpdiensten, geen persbericht. Schrijf een kort breaking-bericht (kop + 2 tot 4 zinnen): wat er gemeld is, waar (straat en plaats, nooit een huisnummer) en dat de hulpdiensten ter plaatse zijn of gaan. Verzin niets over oorzaak, schade, slachtoffers of verdachten, en geef geen medische details. Schrijf dat er nog weinig bekend is en dat het bericht wordt bijgewerkt. Rubriek 112. Niet overslaan."
     : "";
@@ -114,7 +120,7 @@ export async function rewrite(item, opts = {}) {
     max_tokens: 16000,
     system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
     output_config: { effort: opts.effort || config.effort, format: betaZodOutputFormat(ArticleSchema) },
-    messages: [{ role: "user", content: `<bronbericht>\n${sourceBlock}\n</bronbericht>\n\n${opts.archive ? `Let op: dit is archiefnieuws van ${new Date(item.published_at).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" })}. Schrijf in de verleden tijd en noem de datum, zodat duidelijk is wanneer het gebeurde. ` : ""}Schrijf hier een ${config.siteName}-artikel van volgens de richtlijnen.${p2000}` }],
+    messages: [{ role: "user", content: `<bronbericht>\n${sourceBlock}\n</bronbericht>\n\n${opts.archive ? `Let op: dit is archiefnieuws van ${new Date(item.published_at).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" })}. Schrijf in de verleden tijd en noem de datum, zodat duidelijk is wanneer het gebeurde. ` : ""}Schrijf hier een ${config.siteName}-artikel van volgens de richtlijnen.${credit}${p2000}${own}` }],
   };
   if (config.useFallbacks && opts.fallbacks !== false) {
     params.betas = ["server-side-fallback-2026-07-01"];

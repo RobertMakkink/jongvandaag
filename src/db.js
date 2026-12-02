@@ -95,6 +95,17 @@ if (!cols.has("image_v")) db.exec("ALTER TABLE articles ADD COLUMN image_v INTEG
 if (!cols.has("photo_subject")) db.exec("ALTER TABLE articles ADD COLUMN photo_subject TEXT");
 if (!cols.has("photo_search")) db.exec("ALTER TABLE articles ADD COLUMN photo_search TEXT");
 if (!cols.has("photo_place")) db.exec("ALTER TABLE articles ADD COLUMN photo_place INTEGER");
+
+// Bronberichten: naamsvermelding (als de bron die vraagt) en de afzender (bv. "Gemeente Almere")
+const srcCols = new Set(db.prepare("PRAGMA table_info(source_items)").all().map((c) => c.name));
+if (!srcCols.has("credit")) db.exec("ALTER TABLE source_items ADD COLUMN credit TEXT");
+if (!srcCols.has("org")) db.exec("ALTER TABLE source_items ADD COLUMN org TEXT");
+
+// Eenmalig: publicatietijd van goedgekeurde artikelen = moment van binnenkomst (niet van goedkeuren)
+if (!db.prepare("SELECT 1 FROM settings WHERE key = 'published_at_is_created_v1'").get()) {
+  db.exec("UPDATE articles SET published_at = created_at WHERE status = 'published' AND archive = 0 AND demo = 0 AND published_at > created_at");
+  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('published_at_is_created_v1', '1')").run();
+}
 db.exec("CREATE INDEX IF NOT EXISTS idx_articles_news ON articles(status, archive, news_date DESC)");
 
 export function getSetting(key, dflt = null) {
