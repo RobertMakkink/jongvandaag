@@ -413,3 +413,35 @@ In de redactie onder **📡 Radar** zie je wat NOS (ook Jeugdjournaal) en de reg
 - Staat iets op **3 of meer sites** en hebben wij het nog niet, dan krijg je een melding op je telefoon (ntfy).
 
 De radar bewaart alleen koppen en links, alleen voor de redactie. Er wordt niets van andere sites overgenomen of gepubliceerd: ook herschreven blijft hun tekst van hen. AD, NU.nl, RTL, Telegraaf, Volkskrant en NRC blokkeren automatisch lezen; die slaan we over. Extra feeds: `RADAR_FEEDS="Naam|https://...,Naam 2|https://..."` in `.env`. Uitzetten: `RADAR=uit`.
+
+## P2000-ontvanger (live alarmeringen)
+
+P2000 is het alarmeringsnetwerk van brandweer en hulpdiensten. Elke melding gaat via alle zendmasten tegelijk, dus **één ontvanger ontvangt heel Nederland**. Openbare P2000-sites (alarmeringen.nl, p2000.page) blokkeren automatisch ophalen, daarom gebruikt de site een eigen ontvanger. Die is ook nog eens het snelst: meldingen staan binnen seconden in de redactie.
+
+Wat de site ermee doet:
+
+- **Ernstig** (grote/zeer grote brand, middelbrand, explosie, instorting, gevaarlijke stoffen, ongeluk met trein of vliegtuig, persoon te water, GRIP): melding op je telefoon én meteen een kort breaking-bericht bovenaan Snel keuren (zonder huisnummer, zonder medische details).
+- **Belangrijk** (woningbrand met spoed, beknelling, traumaheli, gaslek): zichtbaar in de radar.
+- **Weg**: ambulanceritten, reanimaties, automatische brandmeldingen, kleine meldingen. Die worden niet eens bewaard.
+
+### Zo zet je hem op
+
+1. Koop een **RTL-SDR-stick met antenne** (bijv. "RTL-SDR Blog V4", ongeveer € 40) en gebruik een computer die altijd aan staat (Raspberry Pi 4/5, oude laptop of mini-pc met Linux). Zet de antenne zo hoog mogelijk bij een raam.
+2. Maak op de server een geheime sleutel en zet die in `.env`:
+
+   ```bash
+   echo "P2000_TOKEN=$(openssl rand -hex 24)" >> .env && bash scripts/update.sh && grep P2000_TOKEN .env
+   ```
+
+3. Op de ontvanger-computer:
+
+   ```bash
+   sudo apt install -y rtl-sdr multimon-ng curl git
+   git clone https://github.com/RobertMakkink/jongvandaag.git
+   SITE=https://jongvandaag.nl TOKEN=<de sleutel> bash jongvandaag/scripts/p2000-ontvanger.sh
+   ```
+
+4. Automatisch starten na een herstart: zet in `crontab -e` de regel
+   `@reboot SITE=https://jongvandaag.nl TOKEN=<de sleutel> bash /home/<jij>/jongvandaag/scripts/p2000-ontvanger.sh >> /tmp/p2000.log 2>&1`
+
+Heb je toestemming van een P2000-dienst om hun feed te gebruiken (sommige bieden een betaald abonnement), zet die dan in `P2000_FEED=` (RSS). Uitzetten: `P2000=uit`. Alleen meldingen, geen automatisch bericht: `P2000_ARTIKEL=uit`.

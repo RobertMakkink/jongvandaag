@@ -1,6 +1,8 @@
 // P2000: live alarmeringen van brandweer en hulpdiensten. De snelste bron die er is.
 //
-//  - Elke minuut de openbare feed van alarmeringen.nl (alle P2000-meldingen van Nederland).
+//  - Bron: een eigen P2000-ontvanger (RTL-SDR-stick + multimon-ng, zie scripts/p2000-ontvanger.sh) die elke
+//    melding binnen seconden naar /api/p2000 stuurt. Optioneel een feed (P2000_FEED) van een dienst die
+//    automatisch ophalen toestaat. (Openbare sites zoals alarmeringen.nl en p2000.page blokkeren dat.)
 //  - Alleen ernstige meldingen tellen. Ambulanceritten, reanimaties, automatische brandmeldingen en kleine
 //    meldingen (schoorsteen, container, liftopsluiting) gooien we direct weg: daar staan soms medische
 //    gegevens van mensen in, en het is geen nieuws.
@@ -12,7 +14,8 @@
 import { XMLParser } from "fast-xml-parser";
 import { config } from "./config.js";
 import { db, getSetting, setSetting } from "./db.js";
-import { resolveName } from "./places.js";
+import crypto from "node:crypto";
+import { resolveName, findInText } from "./places.js";
 
 // Feed met P2000-meldingen (alleen een bron die automatisch ophalen toestaat). Leeg = alleen de eigen ontvanger.
 const FEED = process.env.P2000_FEED || "";
@@ -88,6 +91,29 @@ function whereOf(summary) {
   return { street: street && !/^\d/.test(street) ? street.replace(/\s+\d+[a-z]?$/i, "") : null, town };
 }
 
+/** Plaats (en straat) uit een ruwe P2000-melding, bv. "P 1 BDH-02 Br woning Moutmolen Alphen aan den Rijn 162252". */
+function whereFromRaw(raw) {
+  const names = findInText(String(raw || ""));
+  for (let i = names.length - 1; i >= 0; i--) {
+    const p = resolveName(names[i]);
+    if (!p) continue;
+    const before = String(raw).slice(0, String(raw).lastIndexOf(names[i])).trim().split(/\s+/);
+    const street = [];
+    for (let j = before.length - 1; j >= 0 && street.length < 3; j--) {
+      const w = before[j];
+      if (!/^[A-Z][\p{L}'.-]+$/u.test(w) || /^(Br|Brand|Woning|Ongeval|Wegvervoer|Letsel|Persoon|Water|Gaslekkage|Prio|Grote|Middelbrand|Zeer|Explosie|Instorting|Industrie|Bdh|Brt|Bnh|Gebouw)$/i.test(w)) break;
+      street.unshift(w);
+    }
+    return { street: street.length ? street.join(" ") : null, town: p.name };
+  }
+  return { street: null, town: null };
+}
+
+/** Kort, leesbaar overzicht van een ruwe melding (zonder codes en capcodes). */
+function summaryFromRaw(raw) {
+  return String(raw || "").replace(/\b(p ?\d|prio ?\d|a\d|b\d)\b/gi, " ").replace(/\b[A-Z]{2,4}-\d{2}\b/g, " ").replace(/\b\d{4,}\b/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+}
+
 // ---------- Ophalen ----------
 async function fetchFeed() {
   if (!FEED) return [];
@@ -110,45 +136,90 @@ async function fetchFeed() {
  */
 export async function scanP2000({ onSevere = null, log = () => {} } = {}) {
   const items = await fetchFeed();
+  const kept = await handleMessages(items.reverse(), { onSevere, log });
+  setSetting("p2000_last_scan", new Date().toISOString());
+  return kept;
+}
+
+/**
+ * Meldingen verwerken: ernstige bewaren, samenvoegen per incident, en bij een ernstig incident onSevere aanroepen.
+ * @param {{guid?:string, raw:string, summary?:string, at?:string}[]} items
+ */
+export async function handleMessages(items, { onSevere = null, onUpdate = null, log = () => {} } = {}) {
   const seen = db.prepare("SELECT 1 FROM p2000_seen WHERE guid = ?");
   const markSeen = db.prepare("INSERT OR IGNORE INTO p2000_seen (guid, seen_at) VALUES (?, ?)");
   const now = new Date().toISOString();
   let kept = 0;
-  for (const it of items.reverse()) {
-    if (seen.get(it.guid)) continue;
-    markSeen.run(it.guid, now);
-    const { level, kind } = classify(it.raw, it.summary);
+  for (const it of items) {
+    const at = it.at || now;
+    const summary = it.summary || summaryFromRaw(it.raw);
+    // Dezelfde melding gaat naar meerdere pagers: één keer tellen per minuut
+    const guid = it.guid || crypto.createHash("sha1").update(`${String(it.raw).trim().toLowerCase()}|${at.slice(0, 16)}`).digest("hex");
+    if (seen.get(guid)) continue;
+    markSeen.run(guid, now);
+    const { level, kind } = classify(it.raw, it.summary || "");
     if (!level) continue; // niet ernstig: niets bewaren
-    const { street, town } = whereOf(it.summary);
+    const { street, town } = it.summary ? whereOf(it.summary) : whereFromRaw(it.raw);
     if (!town) continue;
     kept++;
     const key = `${town.toLowerCase()}|${(street || "").toLowerCase()}`;
-    const since = new Date(Date.parse(it.at) - 60 * 60_000).toISOString();
-    const service = serviceOf(it.summary);
-    let inc = db.prepare("SELECT * FROM p2000_incidents WHERE key = ? AND last_at >= ? ORDER BY id DESC LIMIT 1").get(key, since);
+    const since = new Date(Date.parse(at) - 60 * 60_000).toISOString();
+    const service = it.summary ? serviceOf(it.summary) : (/traumaheli|lifeliner|\bmmt\b/i.test(it.raw) ? "traumaheli" : /^a\d/i.test(it.raw) ? "ambulance" : "brandweer");
+    let inc = db.prepare("SELECT * FROM p2000_incidents WHERE key = ? AND last_at >= ? ORDER BY id DESC LIMIT 1").get(key, since)
+      || db.prepare("SELECT * FROM p2000_incidents WHERE town = ? AND last_at >= ? AND level >= 2 ORDER BY id DESC LIMIT 1").get(town, new Date(Date.parse(at) - 20 * 60_000).toISOString());
+    let before = null;
     if (!inc) {
       const place = resolveName(town);
       const r = db.prepare(`INSERT INTO p2000_incidents (key, level, kind, street, town, place_slug, first_at, last_at, services, summary)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(key, level, kind, street, town, place?.slug || null, it.at, it.at, JSON.stringify([service]), it.summary.slice(0, 200));
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(key, level, kind, street, town, place?.slug || null, at, at, JSON.stringify([service]), summary.slice(0, 200));
       inc = db.prepare("SELECT * FROM p2000_incidents WHERE id = ?").get(Number(r.lastInsertRowid));
     } else {
+      before = inc;
       const services = [...new Set([...JSON.parse(inc.services), service])];
       const upgrade = level > inc.level;
       let newLevel = Math.max(level, inc.level);
-      // Veel eenheden of traumaheli bij een ongeluk/brand: dan is het ernstig
+      // Veel eenheden, of traumaheli én brandweer: dan is het ernstig
       if (newLevel === 2 && (inc.messages + 1 >= 6 || (services.includes("traumaheli") && services.includes("brandweer")))) newLevel = 3;
       db.prepare("UPDATE p2000_incidents SET level = ?, kind = ?, last_at = ?, messages = messages + 1, services = ? WHERE id = ?")
-        .run(newLevel, upgrade ? kind : inc.kind, it.at, JSON.stringify(services), inc.id);
+        .run(newLevel, upgrade ? kind : inc.kind, at, JSON.stringify(services), inc.id);
       inc = db.prepare("SELECT * FROM p2000_incidents WHERE id = ?").get(inc.id);
     }
     if (inc.level >= 3 && !inc.notified && !inc.dismissed) {
       db.prepare("UPDATE p2000_incidents SET notified = 1 WHERE id = ?").run(inc.id);
       log(`P2000 ernstig: ${inc.kind} in ${inc.town}${inc.street ? ` (${inc.street})` : ""}`);
       if (onSevere) await onSevere(inc);
+    } else if (before && inc.notified && onUpdate && (inc.kind !== before.kind || JSON.parse(inc.services).length > JSON.parse(before.services).length)) {
+      // Al gemeld incident wordt groter (opschaling, traumaheli erbij): voorstel voor een update
+      await onUpdate(inc, before);
     }
   }
-  setSetting("p2000_last_scan", now);
   return kept;
+}
+
+/**
+ * Ruwe regels van de ontvanger (multimon-ng) omzetten naar meldingen. Ondersteunt:
+ *  FLEX|2026-12-02 10:35:31|1600/2/K/A|10.103|001420103|ALN|P 1 BDH-02 Br woning ...
+ *  FLEX: 2026-12-02 10:35:31 1600/2/K/A 10.103 [001420103] ALN P 1 BDH-02 Br woning ...
+ *  of gewoon de tekst van de melding.
+ */
+export function parseReceiverLines(text) {
+  const out = [];
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const l = line.trim();
+    if (!l) continue;
+    let raw = null, at = null;
+    let m = /^FLEX\|(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\|[^|]*\|[^|]*\|[^|]*\|(ALN|ALPHA)\|(.*)$/.exec(l);
+    if (m) { at = m[1]; raw = m[3]; }
+    else if ((m = /^FLEX:\s*(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s+\S+\s+\S+\s+\[\d+\]\s+(ALN|ALPHA)\s+(.*)$/.exec(l))) { at = m[1]; raw = m[3]; }
+    else if (/^FLEX/.test(l)) continue; // numerieke of lege berichten
+    else raw = l;
+    if (!raw || raw.length < 6) continue;
+    // Tijd van de ontvanger is Nederlandse tijd
+    let iso = null;
+    if (at) { const d = new Date(at.replace(" ", "T") + "+01:00"); if (!isNaN(d)) iso = d.toISOString(); }
+    out.push({ raw: raw.slice(0, 300), at: iso && Math.abs(Date.now() - Date.parse(iso)) < 6 * 3600_000 ? iso : new Date().toISOString() });
+  }
+  return out;
 }
 
 /** Bronbericht voor de schrijver: alleen de feiten uit de alarmering, zonder huisnummer of medische details. */

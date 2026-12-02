@@ -9,8 +9,7 @@ import { getSetting, setSetting } from "./db.js";
 import { tick, ingest, processDue, activeSources, isFast } from "./pipeline.js";
 import { scan as radarScan, cleanupRadar } from "./radar.js";
 import { scanP2000, cleanupP2000 } from "./p2000.js";
-import { breakingFromIncident } from "./pipeline.js";
-import { notifyIncident } from "./notify.js";
+import { onSevereIncident } from "./breaking.js";
 
 const RADAR_EVERY = Math.max(1, Number(process.env.RADAR_INTERVAL_MIN) || 2) * 60_000;
 const P2000_EVERY = 60_000;
@@ -37,15 +36,9 @@ async function cycle() {
     await ingest(due);
   }
   // P2000: ernstige alarmeringen hebben altijd voorrang (melding + meteen een kort breaking-bericht)
-  if (process.env.P2000 !== "uit" && now - lastP2000 >= P2000_EVERY) {
+  if (process.env.P2000 !== "uit" && process.env.P2000_FEED && now - lastP2000 >= P2000_EVERY) {
     lastP2000 = now;
-    scanP2000({
-      log: (m) => console.log(m),
-      onSevere: async (inc) => {
-        notifyIncident(inc);
-        if (process.env.P2000_ARTIKEL !== "uit") breakingFromIncident(inc).catch((e) => console.error("P2000-artikel:", e.message));
-      },
-    }).then(() => cleanupP2000()).catch((e) => console.error("P2000:", e.message));
+    scanP2000({ log: (m) => console.log(m), onSevere: onSevereIncident }).then(() => cleanupP2000()).catch((e) => console.error("P2000:", e.message));
   }
   // Nieuwsradar: wat publiceren andere nieuwssites? (los van de rest, zodat een trage site niets ophoudt)
   if (process.env.RADAR !== "uit" && now - lastRadar >= RADAR_EVERY) {

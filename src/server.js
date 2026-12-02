@@ -17,6 +17,8 @@ import * as ST from "./stats.js";
 import * as AS from "./views/admin-stats.js";
 import * as R from "./radar.js";
 import { createDraft, processItemNow } from "./pipeline.js";
+import * as P2K from "./p2000.js";
+import { onSevereIncident } from "./breaking.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -36,7 +38,7 @@ app.use((req, res, next) => {
 });
 
 // Beveiliging: geblokkeerde IP's/apparaten tegenhouden, te veel verzoeken afremmen, toegangslog bijhouden
-const QUIET = /^\/(static|media)\/|^\/api\/hit$|^\/favicon|^\/healthz$/;
+const QUIET = /^\/(static|media)\/|^\/api\/(hit|p2000)$|^\/favicon|^\/healthz$/;
 app.use((req, res, next) => {
   const ip = ST.normIp(req.ip);
   const ua = req.get("user-agent") || "";
@@ -94,6 +96,18 @@ app.get("/nieuws/:slug", (req, res, next) => {
   const a = DB.articleBySlug(req.params.slug);
   if (!a || a.status !== "published") return next();
   send(res, V.article(a));
+});
+
+// P2000: de eigen ontvanger stuurt hier elke melding heen (met de geheime sleutel P2000_TOKEN uit .env)
+app.post("/api/p2000", express.text({ type: () => true, limit: "64kb" }), async (req, res) => {
+  const token = process.env.P2000_TOKEN || "";
+  const given = String(req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (token.length < 20 || !safeEq(given, token)) return res.status(401).send("ongeldige sleutel");
+  res.status(204).end();
+  try {
+    await P2K.handleMessages(P2K.parseReceiverLines(req.body), { onSevere: onSevereIncident, log: (m) => console.log(m) });
+    setSetting("p2000_last_scan", new Date().toISOString());
+  } catch (e) { console.error("P2000-ontvanger:", e.message); }
 });
 
 // Statistieken: de pagina stuurt na het laden een seintje (geen cookies; bots zonder JavaScript tellen niet mee)
