@@ -10,6 +10,7 @@ import { RIJKS_HOSTS } from "./sources/index.js";
 import { rewrite } from "./writer.js";
 import { locate, saveArticle } from "./pipeline.js";
 import { photoFor } from "./images.js";
+import { findDuplicate } from "./dedupe.js";
 import { stripHtml, sleep } from "./util.js";
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -141,6 +142,8 @@ export async function processArchive({ model = "claude-haiku-5-5", budget = 45, 
         }
         badRequests = 0;
         const a = res.article;
+        const dup = await findDuplicate({ title: a.title, text: `${a.dek} ${a.body}` }).catch(() => null);
+        if (dup) { db.prepare("UPDATE source_items SET status = 'skipped', note = ? WHERE id = ?").run(`dubbel met artikel ${dup.id}`, item.id); skipped++; continue; }
         const places = await locate(item, a).catch(() => ({ ids: [], primary: null }));
         const image = photos ? await photoFor(a, places.primary).catch(() => null) : null;
         const id = saveArticle(a, { itemId: item.id, image, places, archive: true, newsDate: item.published_at });

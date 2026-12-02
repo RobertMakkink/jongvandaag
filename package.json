@@ -17,6 +17,7 @@
     "fotos": "node --no-warnings scripts/fotos.js",
     "startpakket": "node --no-warnings scripts/startpakket.js",
     "archief": "node --no-warnings scripts/archief.js",
+    "dubbel": "node --no-warnings scripts/dubbel.js",
     "herindelen": "node --no-warnings scripts/herindelen.js"
   },
   "dependencies": {

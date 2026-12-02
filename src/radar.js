@@ -97,7 +97,7 @@ export function tokens(title) {
   return [...out];
 }
 /** Gaan twee koppen over hetzelfde nieuws? Minstens 3 woorden gemeen, of 2 waaronder een naam (plaats, persoon, bedrijf). */
-function same(a, b, min = 0.5) {
+export function same(a, b, min = 0.5) {
   const A = a.filter((w) => !w.startsWith("^")), B = new Set(b.filter((w) => !w.startsWith("^")));
   if (!A.length || !B.size) return false;
   const common = A.filter((w) => B.has(w)).length;

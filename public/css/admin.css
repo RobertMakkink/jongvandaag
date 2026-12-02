@@ -180,3 +180,5 @@ body.admin { background: var(--bg); }
 .radar-actions form { margin: 0; }
 .radar-new summary { cursor: pointer; }
 .radar-new .form { margin-top: 10px; }
+.quick-dup { background: #FFE1DA; color: #5A1A0A; border: 2px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; font-size: 15px; }
+.quick-dup a { color: inherit; }

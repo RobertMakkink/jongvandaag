@@ -7,6 +7,7 @@ import { photoFor, setPhoto } from "./images.js";
 import { resolveName, reverseGeocode, findInText, expand, bySlug, byId } from "./places.js";
 import { slugify, nlDay } from "./util.js";
 import { notifyEditor, onPublished } from "./notify.js";
+import { findDuplicate } from "./dedupe.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -134,6 +135,13 @@ export function freshCount() {
 
 async function processOne(item) {
   const fresh = Date.now() - new Date(item.published_at).getTime() < config.breakingMinutes * 60_000;
+  // Staat dit nieuws er al (bv. politie én OM over dezelfde aanhouding)? Dan geen tweede artikel.
+  const dupBefore = await findDuplicate({ title: item.title, text: item.text }).catch(() => null);
+  if (dupBefore) {
+    db.prepare("UPDATE source_items SET status = 'skipped', note = ? WHERE id = ?").run(`dubbel met artikel ${dupBefore.id}`, item.id);
+    log(`  = dubbel, overgeslagen: ${item.title.slice(0, 70)} (al artikel ${dupBefore.id})`);
+    return { made: 0 };
+  }
   let res;
   try {
     res = await rewrite(item);
@@ -147,6 +155,13 @@ async function processOne(item) {
     return { made: 0, stop: !!res.stop };
   }
   const a = res.article;
+  // Nog een keer, met de nieuwe kop: misschien kwam er tegelijk een bericht over hetzelfde binnen
+  const dupAfter = await findDuplicate({ title: a.title, text: `${a.dek} ${a.body}` }).catch(() => null);
+  if (dupAfter) {
+    db.prepare("UPDATE source_items SET status = 'skipped', note = ? WHERE id = ?").run(`dubbel met artikel ${dupAfter.id}`, item.id);
+    log(`  = dubbel na schrijven, niet opgeslagen: ${a.title.slice(0, 70)} (al artikel ${dupAfter.id})`);
+    return { made: 0 };
+  }
   const places = await locate(item, a);
   let image = null;
   try { image = await photoFor(a, places.primary); } catch { image = null; }

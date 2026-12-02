@@ -9,6 +9,7 @@ import { SOURCE_LABELS } from "../sources/index.js";
 import { imgSrc } from "./components.js";
 import { ASSET_V } from "./layout.js";
 import { quota } from "../pipeline.js";
+import { similarArticles } from "../dedupe.js";
 
 export function shell(title, body, active = "", { refresh = 0 } = {}) {
   const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
@@ -117,6 +118,7 @@ export function quick(a, { left = 0, leftArchive = 0, skip = "" } = {}) {
   const body = html`
   <article class="quick" style="--c:${c.color}">
     <p class="quick-count">${left} te keuren${leftArchive ? ` (+ ${leftArchive} archief)` : ""}${a.archive && a.news_date ? html` · <b>archief, nieuws van ${nlDate(a.news_date).split(",")[0]}</b>` : ""}</p>
+    ${(() => { const sim = similarArticles(a.title, a.dek, { excludeId: a.id, limit: 2 }).filter((x) => x.created_at <= a.created_at || x.status === "published"); return sim.length ? html`<p class="quick-dup">⚠️ Lijkt op een artikel dat er al is: ${sim.map((x) => html`<a href="${x.status === "published" ? `/nieuws/${x.slug}` : `/redactie/artikel/${x.id}`}" target="_blank">${x.title}</a>`)}. Dubbel? Klik op ✗ Weg.</p>` : ""; })()}
     ${a.status === "published" ? html`<p class="quick-live">● Staat al online met AI-melding. Keur je goed, dan verdwijnt de melding. Weg = offline halen.</p>` : ""}
     <img class="quick-img" src="${imgSrc(a)}" alt="">
     <div class="quick-meta"><span class="sticker" style="--c:${c.color}">${c.label}</span>${pl.length ? html`<span class="muted">📍 ${pl.map((p) => p.name).join(", ")}</span>` : a.is_national ? html`<span class="muted">landelijk</span>` : ""}</div>
