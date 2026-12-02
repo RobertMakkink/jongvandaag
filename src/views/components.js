@@ -45,13 +45,13 @@ export function card(a, variant = "card", { eager = false } = {}) {
     ? html`<img src="${imgSrc(a)}" srcset="${small} 600w, ${imgSrc(a)} 1200w" sizes="${variant === "lead" ? "(max-width: 900px) 100vw, 800px" : "(max-width: 640px) 100vw, 400px"}" alt="${a.image_alt || ""}" loading="${eager ? "eager" : "lazy"}" decoding="async" width="1200" height="675">`
     : html`<img src="${imgSrc(a)}" alt="${a.image_alt || ""}" loading="${eager ? "eager" : "lazy"}" decoding="async" width="1200" height="675">`;
   if (variant === "mini") {
-    return html`<li class="mini" style="--c:${c.color}">
+    return html`<li class="mini" style="--c:${c.color}" data-id="${a.id}">
       <a href="/nieuws/${a.slug}"><span class="mini-emoji" aria-hidden="true">${a.emoji || c.emoji}</span><span class="mini-title">${a.title}</span></a>
       <div class="meta">${time(a)}${p ? html`<span class="dotsep">·</span>${p.name}` : ""}</div>
     </li>`;
   }
   if (variant === "row") {
-    return html`<article class="row" style="--c:${c.color}">
+    return html`<article class="row" style="--c:${c.color}" data-id="${a.id}">
       <a class="row-img" href="/nieuws/${a.slug}" tabindex="-1" aria-hidden="true">${img}</a>
       <div class="row-body">
         <div class="meta">${a.live === 1 ? html`<span class="sticker sticker-live">🔴 LIVE</span>` : ""}${sticker(a.category)}${time(a)}${placeTag(p)}</div>

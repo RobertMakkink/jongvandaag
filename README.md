@@ -494,3 +494,10 @@ Het artikel komt bovenaan Snel keuren en je krijgt de melding met ✓ Online. Ko
 Standaard (aan te passen in `.env`): 200 artikelen op de eerste dag, elke dag 25 meer, tot maximaal 1000 per dag. Snelle bronnen worden elke minuut gecheckt, de rest elke 5 minuten, en er worden 6 artikelen tegelijk geschreven. Een artikel kost met Opus ongeveer 2 tot 5 cent; bij 1000 per dag is dat 20 tot 50 dollar per dag. Zet `MAX_PER_DAY` lager als je dat te veel vindt. Nog sneller schrijven kan met `AI_SPEED=fast` (ongeveer 2,5 keer sneller, dubbele prijs).
 
 De voorpagina laat niet alles zien: het grootste nieuws, een korte "Net binnen", en per rubriek een tegel ("23 vandaag") en drie verhalen. Al het nieuws op volgorde staat op /net-binnen; per onderwerp op de rubriekpagina's, met filter per provincie en "meest gelezen deze week".
+
+## Live pagina's
+
+Voorpagina, /net-binnen, rubrieken en alle plaats-, gemeente- en provinciepagina's kijken elke 10 seconden of er iets nieuws is. Nieuwe berichten schuiven er bovenaan in met een rood NIEUW-label; lezers hoeven niet te verversen.
+
+- **Voorpagina = groot nieuws**: landelijk nieuws, nieuws dat op meerdere sites staat, liveblogs, onderzoek, politiek en buitenland. Klein lokaal nieuws staat op de plaatspagina's, de rubrieken en /net-binnen.
+- **🚨 Live in de buurt** op elke plaatspagina: branden, ongelukken en gaslekken in die plaats of provincie (uit P2000 en NDW), zonder huisnummers en zonder medische meldingen.

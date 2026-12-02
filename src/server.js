@@ -12,7 +12,7 @@ import { CATEGORIES } from "./categories.js";
 import { coverSvg, findPhoto, photoForArticle, setPhoto } from "./images.js";
 import { esc } from "./util.js";
 import { onPublished, validAction } from "./notify.js";
-import { imgSrc } from "./views/components.js";
+import { imgSrc, card } from "./views/components.js";
 import * as ST from "./stats.js";
 import * as AS from "./views/admin-stats.js";
 import * as R from "./radar.js";
@@ -106,6 +106,21 @@ app.get("/nieuws/:slug", (req, res, next) => {
   const a = DB.articleBySlug(req.params.slug);
   if (!a || a.status !== "published") return next();
   send(res, V.article(a));
+});
+
+// Pagina's live bijwerken: nieuwe artikelen sinds een tijdstip (elke 10 seconden opgevraagd)
+app.get("/api/nieuw", (req, res) => {
+  const [scope, value] = String(req.query.lijst || "alles:").split(":");
+  const since = /^\d{4}-\d\d-\d\dT/.test(String(req.query.sinds || "")) ? String(req.query.sinds) : new Date(Date.now() - 600_000).toISOString();
+  const variant = req.query.vorm === "mini" ? "mini" : "row";
+  let items = [];
+  if (scope === "plek") { const p = P.bySlug.get(value); if (p) items = DB.newSince(since, { scope: "plek", placeId: p.id }); }
+  else if (scope === "rubriek" && CATEGORIES[value]) items = DB.newSince(since, { scope: "rubriek", category: value });
+  else if (scope === "home") items = DB.newSince(since, { scope: "home" });
+  else items = DB.newSince(since, { scope: "alles" });
+  const out = { now: new Date().toISOString(), items: items.map((a) => ({ id: a.id, at: a.published_at, html: String(card(a, variant)) })) };
+  if (req.query.buurt) { const p = P.bySlug.get(String(req.query.buurt)); if (p) out.incidents = String(V.incidentsHtml(DB.publicIncidents(P.slugsUnder(p)))); }
+  res.set("Cache-Control", "public, max-age=5").json(out);
 });
 
 // Liveblog: nieuwe updates voor lezers (wordt elke 20 seconden opgevraagd)

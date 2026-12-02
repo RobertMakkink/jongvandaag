@@ -110,6 +110,35 @@
   tick();
   setInterval(tick, 60000);
 
+  // Pagina's live bijwerken: elke 10 seconden nieuwe berichten (en 112 in de buurt)
+  const lists = $$("[data-live-list]");
+  const near = $("[data-live-incidents]");
+  if (lists.length || near) {
+    const pollLists = () => {
+      if (document.hidden) return;
+      lists.forEach((el) => {
+        const q = new URLSearchParams({ lijst: el.dataset.liveList, sinds: el.dataset.since || "", vorm: el.dataset.variant || "row" });
+        if (near && el === lists[0]) q.set("buurt", near.dataset.liveIncidents);
+        fetch(`/api/nieuw?${q}`, { cache: "no-store" }).then((r) => r.json()).then((d) => {
+          if (d.incidents != null && near) { const b = $(".near-body", near); if (b) b.innerHTML = d.incidents; }
+          if (!d.items?.length) return;
+          const tmp = document.createElement(el.tagName === "OL" ? "ol" : "div");
+          tmp.innerHTML = d.items.map((i) => i.html).join("");
+          [...tmp.children].reverse().forEach((node) => {
+            if (el.querySelector(`[data-id="${node.dataset.id}"]`)) return;
+            node.classList.add("is-new");
+            el.prepend(node);
+          });
+          el.dataset.since = d.items.map((i) => i.at).sort().pop();
+          // Niet eindeloos groeien
+          const max = el.tagName === "OL" ? 9 : 60;
+          while (el.children.length > max) el.lastElementChild.remove();
+        }).catch(() => {});
+      });
+    };
+    setInterval(pollLists, 10000);
+  }
+
   // Liveblog: elke 20 seconden nieuwe updates ophalen
   const live = $("[data-live]");
   if (live) {

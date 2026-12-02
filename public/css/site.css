@@ -435,3 +435,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (max-width: 900px) { .cat-layout { grid-template-columns: 1fr; } }
 .trending-small li a { font-size: 15px; }
 .ai-mark { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* Live bijwerken */
+.is-new { animation: isnew 6s ease-out; position: relative; }
+.is-new::before { content: "NIEUW"; position: absolute; top: 6px; right: 8px; font-size: 10px; font-weight: 800; letter-spacing: .05em; background: #E8102E; color: #fff; border-radius: 999px; padding: 2px 7px; z-index: 2; animation: isnewpill 10s forwards; }
+@keyframes isnew { from { background: color-mix(in oklab, #FFD400 35%, transparent); } to { background: transparent; } }
+@keyframes isnewpill { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .is-new { animation: none; } }
+/* 112 live in de buurt */
+.near-112 { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.near-112 li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.35; }
+.near-112 li.big b { color: #E8102E; }
+.n112-ico { font-size: 18px; }

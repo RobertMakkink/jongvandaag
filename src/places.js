@@ -18,6 +18,14 @@ export const gemeenten = places.filter((p) => p.type === "gemeente");
 export const woonplaatsen = places.filter((p) => p.type === "woonplaats");
 export const woonplaatsTotal = woonplaatsen.length + Object.keys(data.merged).length;
 
+/** Deze plaats en alles eronder (voor "112 in de buurt"). */
+export function slugsUnder(p) {
+  const out = new Set([p.slug]);
+  const gems = p.type === "provincie" ? gemeenten.filter((g) => g.provinceId === p.id) : p.type === "gemeente" ? [p] : [];
+  for (const g of gems) { out.add(g.slug); for (const w of woonplaatsen) if (w.gemeenteId === g.id && w.slug) out.add(w.slug); }
+  return [...out].filter(Boolean);
+}
+
 export function gemeentenOf(provinceId) {
   return gemeenten.filter((g) => g.provinceId === provinceId).sort((a, b) => a.name.localeCompare(b.name, "nl"));
 }

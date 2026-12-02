@@ -22,6 +22,16 @@ export function liveUpdateHtml(u) {
 const PER_PAGE = 20;
 const POPULAR = ["amsterdam", "rotterdam", "den-haag", "utrecht", "eindhoven", "groningen", "tilburg", "almere", "breda", "nijmegen", "zwolle", "leeuwarden", "maastricht", "lelystad", "enschede", "arnhem"];
 
+// ---------- Live bijwerken (elke 10 seconden) ----------
+const liveAttr = (scope, value, items, variant = "row") => raw(` data-live-list="${scope}:${value || ""}" data-variant="${variant}" data-since="${(items.map((a) => a.published_at).filter(Boolean).sort().pop()) || new Date().toISOString()}"`);
+const KIND_ICON = (k) => (/brand/i.test(k) ? "🔥" : /ongeluk|ongeval|beknel|snelweg|\bA\d|\bN\d/i.test(k) ? "🚗" : /gas/i.test(k) ? "💨" : /water/i.test(k) ? "🌊" : /NL-Alert|GRIP/i.test(k) ? "📢" : "🚨");
+/** Lijst "112 live in de buurt" (ook gebruikt door /api/nieuw). */
+export function incidentsHtml(list) {
+  if (!list.length) return html`<p class="muted small">Geen meldingen van branden of ongelukken in de afgelopen 6 uur.</p>`;
+  return html`<ul class="near-112">${list.map((i) => html`<li${i.level >= 3 ? raw(' class="big"') : ""}><span class="n112-ico" aria-hidden="true">${KIND_ICON(i.kind)}</span><span><b>${i.kind}</b>${i.street ? ` · ${i.street}` : ""}, ${i.town}<br><time class="muted small" data-ago datetime="${i.first_at}">${new Date(i.first_at).toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" })}</time></span></li>`)}</ul>`;
+}
+export const nearbyBox = (slug, list) => html`<div class="side-box near-box" data-live-incidents="${slug}"><h2>🚨 Live in de buurt</h2><div class="near-body">${incidentsHtml(list)}</div><p class="muted small">Branden en ongelukken, gemeld door hulpdiensten en wegbeheerders. Ververst vanzelf.</p></div>`;
+
 // ---------- Voorpagina ----------
 // De voorpagina is een etalage: het grootste nieuws, een korte "Net binnen", en per rubriek een tegel en
 // een paar verhalen met een duidelijke reden om door te klikken ("23 berichten vandaag"). Al het nieuws op
@@ -29,7 +39,7 @@ const POPULAR = ["amsterdam", "rotterdam", "den-haag", "utrecht", "eindhoven", "
 export function home() {
   const counts = DB.placeCounts();
   const today = DB.todayCounts();
-  const top = DB.latest({ limit: 12 });
+  const top = DB.homeNews({ limit: 12 });
   // Hoofdverhaal: het verhaal dat nu op de meeste nieuwssites staat (laatste 12 uur), anders het nieuwste mét foto
   const big = DB.biggest({ hours: 12, minHeat: 2, limit: 3 });
   let lead = big[0] || null;
@@ -56,8 +66,8 @@ ${lives.length ? html`<section class="wrap live-banner">${lives.map((l) => html`
 <section class="wrap hero">
   <div class="hero-lead">${card(lead, "lead", { eager: true })}</div>
   <aside class="hero-side" aria-label="Net binnen">
-    <h2 class="side-title"><span class="pulse"></span>Net binnen</h2>
-    <ol class="minis">${side.map((a) => card(a, "mini"))}</ol>
+    <h2 class="side-title"><span class="pulse"></span>Belangrijkste nieuws</h2>
+    <ol class="minis"${liveAttr("home", "", side, "mini")}>${side.map((a) => card(a, "mini"))}</ol>
     <a class="btn btn-ghost btn-block" href="/net-binnen">Al het nieuws van vandaag${today._total ? ` (${today._total})` : ""} →</a>
   </aside>
 </section>
@@ -133,7 +143,7 @@ export function latestPage(page = 1) {
   <h1 class="big-h">Net binnen</h1>
   <p class="lead-p">Al het nieuws op volgorde, het nieuwste eerst.${today._total ? ` Vandaag al ${today._total} berichten.` : ""}</p>
   <nav class="chips cat-filter" aria-label="Kies een rubriek">${Object.entries(CATEGORIES).filter(([k]) => today[k]).map(([k, c]) => html`<a class="chip" href="/rubriek/${k}">${c.emoji} ${c.label} <b>${today[k]}</b></a>`)}</nav>
-  <div class="rows">${shown.map((a) => {
+  <div class="rows"${page === 1 ? liveAttr("alles", "", shown) : ""}>${shown.map((a) => {
     const d = dayLabel(a.news_date || a.published_at);
     const head = d !== lastDay ? html`<h2 class="day-sep">${d}</h2>` : "";
     lastDay = d;
@@ -303,9 +313,9 @@ export function place(p, page = 1) {
 <div class="wrap place-grid">
   <section>
     ${items.length ? html`
-      <div class="rows">${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>
+      <div class="rows"${page === 1 ? liveAttr("plek", p.slug, items) : ""}>${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>
       ${pager(`/${p.slug}`, page, items.length > PER_PAGE)}`
-    : html`<div class="empty">
+    : html`<div class="rows"${liveAttr("plek", p.slug, [])}></div><div class="empty">
         <p class="empty-emoji" aria-hidden="true">🌱</p>
         <h2>Nog stil in ${p.name}</h2>
         <p>Er is nog geen nieuws uit ${p.name}. Gebeurt er iets? <a href="/tip?plaats=${encodeURIComponent(p.name)}">Tip de redactie</a>.</p>
@@ -313,6 +323,7 @@ export function place(p, page = 1) {
       ${fallback.length ? html`${sectionHead(`Nieuws uit de buurt`)}<div class="rows">${fallback.map((a) => card(a, "row"))}</div>` : ""}`}
   </section>
   <aside class="place-side">
+    ${nearbyBox(p.slug, DB.publicIncidents(P.slugsUnder(p)))}
     ${children.length ? html`<div class="side-box"><h2>${p.type === "provincie" ? "Gemeenten" : "Woonplaatsen"}</h2>
       <div class="chips chips-small">${children.map((x) => html`<a class="chip${counts.get(x.id) ? " has-news" : ""}" href="/${x.slug}">${x.name}${counts.get(x.id) ? html`<b>${counts.get(x.id).n}</b>` : ""}</a>`)}</div></div>` : ""}
     ${near.length ? html`<div class="side-box"><h2>In de buurt</h2><div class="chips chips-small">${near.map((x) => html`<a class="chip" href="/${x.slug}">${x.name}</a>`)}</div></div>` : ""}
@@ -413,7 +424,7 @@ export function category(key, page = 1, provinceSlug = null) {
   <div class="cat-layout">
     <div>
       ${items.length ? html`${page === 1 && !prov && items.length > 4 ? html`<div class="grid grid-2 cat-top">${items.slice(0, 2).map((a) => card(a, "big"))}</div>` : ""}
-      <div class="rows">${items.slice(page === 1 && !prov && items.length > 4 ? 2 : 0, PER_PAGE).map((a) => card(a, "row"))}</div>
+      <div class="rows"${page === 1 && !prov ? liveAttr("rubriek", key, items) : ""}>${items.slice(page === 1 && !prov && items.length > 4 ? 2 : 0, PER_PAGE).map((a) => card(a, "row"))}</div>
       ${pager(base, page, items.length > PER_PAGE)}` : html`<div class="empty"><p class="empty-emoji">${c.emoji}</p><h2>Nog niks in ${c.long}${prov ? ` in ${prov.name}` : ""}</h2><p><a href="/rubriek/${key}">Bekijk heel Nederland</a>.</p></div>`}
     </div>
     ${top.length >= 2 ? html`<aside class="cat-side"><div class="side-box"><h2>🔥 Meest gelezen deze week</h2><ol class="trending trending-small">${top.map((a, i) => html`<li><span class="trend-n">${i + 1}</span><div><a href="/nieuws/${a.slug}">${a.title}</a><div class="meta">${time(a)}</div></div></li>`)}</ol></div></aside>` : ""}

@@ -140,6 +140,31 @@ export function latest({ limit = 20, offset = 0, category = null, excludeIds = [
   return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${arch} ${ex} ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(limit, offset);
 }
 
+// Voorpagina-nieuws: landelijk, op meerdere sites (hitte), liveblog of eigen onderzoek. Klein lokaal nieuws niet.
+export const HOME_WORTHY = "(a.heat >= 2 OR a.is_national = 1 OR a.live = 1 OR a.kind = 'onderzoek' OR a.category IN ('politiek','internationaal'))";
+/** Belangrijkste nieuws voor de voorpagina (nieuwste eerst). */
+export function homeNews({ limit = 12, excludeIds = [] } = {}) {
+  const ex = excludeIds.length ? `AND a.id NOT IN (${excludeIds.map(Number).join(",")})` : "";
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.archive = 0 AND ${HOME_WORTHY} ${ex} ORDER BY a.published_at DESC LIMIT ?`).all(limit);
+}
+/** Nieuwe artikelen sinds een tijdstip, voor het live bijwerken van pagina's. scope: home | alles | rubriek | plek */
+export function newSince(since, { scope = "alles", category = null, placeId = null, limit = 20 } = {}) {
+  const base = `${PUB} AND a.archive = 0 AND a.published_at > ?`;
+  if (scope === "plek" && placeId) return db.prepare(`SELECT DISTINCT a.* FROM articles a JOIN article_places ap ON ap.article_id = a.id WHERE ${base} AND ap.place_id = ? ORDER BY a.published_at DESC LIMIT ?`).all(since, placeId, limit);
+  if (scope === "rubriek" && category) return db.prepare(`SELECT a.* FROM articles a WHERE ${base} AND a.category = ? ORDER BY a.published_at DESC LIMIT ?`).all(since, category, limit);
+  if (scope === "home") return db.prepare(`SELECT a.* FROM articles a WHERE ${base} AND ${HOME_WORTHY} ORDER BY a.published_at DESC LIMIT ?`).all(since, limit);
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${base} ORDER BY a.published_at DESC LIMIT ?`).all(since, limit);
+}
+/** Openbare 112-meldingen (branden, ongelukken, gaslekken) in een gebied. Geen medische meldingen, geen huisnummers. */
+export function publicIncidents(slugs, { hours = 6, limit = 12 } = {}) {
+  if (!slugs.length) return [];
+  try {
+    const qs = slugs.map(() => "?").join(",");
+    return db.prepare(`SELECT * FROM p2000_incidents WHERE place_slug IN (${qs}) AND last_at >= ? AND dismissed = 0
+      AND kind NOT IN ('Traumaheli') AND kind NOT LIKE '%Ambulance%' ORDER BY first_at DESC LIMIT ?`).all(...slugs, new Date(Date.now() - hours * 3600_000).toISOString(), limit);
+  } catch { return []; }
+}
+
 /** Begin van vandaag (Nederlandse tijd) als ISO-tijd. */
 export function startOfToday() {
   const now = new Date();
