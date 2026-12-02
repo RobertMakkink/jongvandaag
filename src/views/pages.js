@@ -7,6 +7,17 @@ import { layout, icon, orgJsonld, breadcrumbJsonld } from "./layout.js";
 import { card, sticker, placeTag, time, aiNote, demoBadge, nlMap, pager, sectionHead, primaryPlace, imgSrc, dayOnly } from "./components.js";
 import * as P from "../places.js";
 import * as DB from "../db.js";
+import * as LIVE from "../live.js";
+
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" });
+const sameDay = (iso) => new Date(iso).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" }) === new Date().toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
+/** Eén update in een liveblog (ook gebruikt door /api/live). */
+export function liveUpdateHtml(u) {
+  return html`<li class="live-update${u.important ? " important" : ""}" data-id="${u.id}">
+    <time datetime="${u.created_at}">${sameDay(u.created_at) ? hhmm(u.created_at) : `${dayOnly(u.created_at)} ${hhmm(u.created_at)}`}</time>
+    <div class="live-body">${raw(renderMarkdown(u.body))}</div>
+  </li>`;
+}
 
 const PER_PAGE = 20;
 const POPULAR = ["amsterdam", "rotterdam", "den-haag", "utrecht", "eindhoven", "groningen", "tilburg", "almere", "breda", "nijmegen", "zwolle", "leeuwarden", "maastricht", "lelystad", "enschede", "arnhem"];
@@ -37,9 +48,11 @@ export function home(page = 1) {
     .slice(0, 5);
   const more = DB.latest({ limit: 12, offset: 9 });
 
+  const lives = LIVE.openLiveblogs();
   const body = !lead
     ? emptyHome()
     : html`
+${lives.length ? html`<section class="wrap live-banner">${lives.map((l) => html`<a href="/nieuws/${l.slug}"><span class="sticker sticker-live">🔴 LIVE</span><b>${l.title}</b><span class="live-banner-go">Volg het liveblog →</span></a>`)}</section>` : ""}
 <section class="wrap hero">
   <div class="hero-lead">${card(lead, "lead", { eager: true })}</div>
   <aside class="hero-side" aria-label="Net binnen">
@@ -138,7 +151,7 @@ export function article(a, { preview = false } = {}) {
   ${preview ? html`<div class="preview-bar">Voorbeeld: dit artikel staat nog niet online (${a.status}).</div>` : ""}
   <header class="article-head">
     <nav class="crumbs crumbs-article" aria-label="Kruimelpad"><a href="/">Voorpagina</a><span>/</span><a href="/rubriek/${a.category}">${c.long}</a>${prim ? html`<span>/</span><a href="/${prim.slug}">${prim.name}</a>` : ""}</nav>
-    <div class="meta">${a.kind === "onderzoek" ? html`<span class="sticker sticker-research">🔎 Onderzoek</span>` : ""}${sticker(a.category)}${demoBadge(a)}${placeList.filter((p) => p.type !== "provincie").slice(0, 3).map(placeTag)}</div>
+    <div class="meta">${a.live === 1 ? html`<span class="sticker sticker-live">🔴 LIVE</span>` : ""}${a.kind === "onderzoek" ? html`<span class="sticker sticker-research">🔎 Onderzoek</span>` : ""}${sticker(a.category)}${demoBadge(a)}${placeList.filter((p) => p.type !== "provincie").slice(0, 3).map(placeTag)}</div>
     <h1>${a.title}</h1>
     <p class="article-dek">${a.dek}</p>
     <div class="byline">
@@ -155,6 +168,12 @@ export function article(a, { preview = false } = {}) {
   <figure class="article-figure"><img src="${imgSrc(a)}"${/^[0-9a-f]{16}\.webp$/.test(a.image || "") ? raw(` srcset="/media/${a.image.replace(".webp", "-600.webp")} 600w, /media/${a.image} 1200w" sizes="(max-width: 1240px) 100vw, 1200px"`) : ""} alt="${a.image_alt || ""}" width="1200" height="675" fetchpriority="high">${a.image ? html`<figcaption>Foto ter illustratie${a.image_credit ? html`: ${a.image_credit_url ? html`<a href="${a.image_credit_url}" target="_blank" rel="noopener nofollow">${a.image_credit}</a>` : a.image_credit}` : ""}</figcaption>` : ""}</figure>
   <div class="article-grid">
     <div class="prose">
+      ${a.live ? (() => { const ups = LIVE.updatesFor(a.id); return html`<section class="live-blog" ${raw(a.live === 1 ? `data-live="${a.id}" data-last="${ups[0]?.id || 0}"` : "")} aria-label="Liveblog">
+        <p class="live-head">${a.live === 1 ? html`<span class="live-dot"></span><b>Live</b> · ververst vanzelf` : html`<b>Dit liveblog is afgelopen</b>`}${ups.length ? html` · laatste update ${hhmm(ups[0].created_at)}` : ""}</p>
+        <ol class="live-list">${ups.map(liveUpdateHtml)}</ol>
+        ${ups.length ? "" : html`<p class="muted">De eerste updates komen eraan.</p>`}
+      </section>
+      ${a.body ? html`<h2 class="live-bg">Wat we tot nu toe weten</h2>` : ""}`; })() : ""}
       ${raw(linkPlaces(renderMarkdown(a.body), placeList))}
       ${aiNote(a)}
       ${tags.length ? html`<p class="tags">${tags.map((t) => html`<a class="tag" href="/zoeken?q=${encodeURIComponent(t)}">#${t}</a>`)}</p>` : ""}
@@ -162,6 +181,7 @@ export function article(a, { preview = false } = {}) {
         <strong>Weet jij hier meer over?</strong>
         <p>Was je erbij, ken je iemand die er meer van weet of heb je een foto? Laat het ons weten.</p>
         <a class="btn" href="/tip?over=${encodeURIComponent(a.slug)}">Tip de redactie</a>
+        ${config.whatsappTip ? html`<a class="btn btn-whatsapp" href="https://wa.me/${config.whatsappTip}?text=${encodeURIComponent(`Tip voor ${config.siteName} over: ${a.title}\n\n`)}" target="_blank" rel="noopener">💬 Via WhatsApp</a>` : ""}
       </aside>
     </div>
     <aside class="article-side">
@@ -189,7 +209,11 @@ ${related.length ? html`<section class="wrap">${sectionHead(`Meer ${c.long.toLow
     head: `<meta property="article:published_time" content="${published}"><meta property="article:modified_time" content="${modified}"><meta property="article:section" content="${esc(c.long)}">${tags.slice(0, 6).map((t) => `<meta property="article:tag" content="${esc(t)}">`).join("")}`,
     jsonld: [
       {
-        "@type": "NewsArticle", "@id": `${url}#artikel`, headline: a.title.slice(0, 110), description: a.dek, url,
+        "@type": a.live ? "LiveBlogPosting" : "NewsArticle", "@id": `${url}#artikel`, headline: a.title.slice(0, 110), description: a.dek, url,
+        ...(a.live ? {
+          coverageStartTime: a.live_started_at || published, ...(a.live === 2 && a.live_ended_at ? { coverageEndTime: a.live_ended_at } : {}),
+          liveBlogUpdate: LIVE.updatesFor(a.id).slice(0, 20).map((u) => ({ "@type": "BlogPosting", headline: plainText(u.body).slice(0, 110), articleBody: plainText(u.body), datePublished: u.created_at })),
+        } : {}),
         datePublished: published, dateModified: modified,
         image: photo ? [{ "@type": "ImageObject", url: photo, width: 1200, height: 675, ...(a.image_alt ? { caption: a.image_alt } : {}), ...(a.image_credit ? { creditText: a.image_credit } : {}) }] : [`${config.siteUrl}/static/img/og.png`],
         ...(photo ? { thumbnailUrl: config.siteUrl + (small || imgSrc(a)) } : {}),
@@ -398,6 +422,7 @@ export function tipPage({ sent = false, error = null, values = {} } = {}) {
     <h1 class="big-h">Tip de redactie</h1>
     ${sent ? html`<div class="notice notice-ok"><strong>Dankjewel!</strong> Je tip is binnen. De redactie kijkt ernaar.</div>` : html`
     <p class="lead-p">Gebeurt er iets bij jou op school, in je straat of in je stad? Laat het ons weten. Je mag anoniem blijven.</p>
+    ${config.whatsappTip ? html`<p><a class="btn btn-whatsapp btn-big" href="https://wa.me/${config.whatsappTip}?text=${encodeURIComponent(`Tip voor ${config.siteName}:\n\n`)}" target="_blank" rel="noopener">💬 Stuur je tip via WhatsApp</a> <span class="muted small">Foto's en video's zijn welkom. Je gaat akkoord dat we ze mogen gebruiken bij het nieuws (met jouw naam als je dat wil).</span></p>` : ""}
     ${error ? html`<div class="notice notice-err">${error}</div>` : ""}
     <form class="form" method="post" action="/tip">
       <input type="hidden" name="t" value="${Date.now()}">

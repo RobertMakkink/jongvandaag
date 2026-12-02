@@ -73,6 +73,8 @@ export const config = {
   indexNowKey: env("INDEXNOW_KEY", ""),
 
   // Vindbaarheid: verificatiecodes van Google Search Console en Bing Webmaster Tools, en je sociale profielen
+  // WhatsApp-tiplijn: telefoonnummer met landcode, zonder + of spaties (bv. 31612345678)
+  whatsappTip: env("WHATSAPP_TIP", "").replace(/[^0-9]/g, ""),
   googleVerification: env("GOOGLE_SITE_VERIFICATION", ""),
   bingVerification: env("BING_SITE_VERIFICATION", ""),
   socialLinks: env("SOCIAL_LINKS", "").split(",").map((s) => s.trim()).filter((s) => /^https:\/\//.test(s)),

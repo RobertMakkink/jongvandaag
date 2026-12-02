@@ -331,3 +331,36 @@ export function accountPage({ me, name, role, root, msg }) {
   </section>`;
   return shell("Mijn account", body, "account");
 }
+
+// ---------- Liveblog ----------
+export function livePage(a, { updates, suggestions, msg }) {
+  const t = (iso) => new Date(iso).toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" });
+  const body = html`
+  <p><a href="/redactie/artikel/${a.id}">← Artikel</a> · <a href="/nieuws/${a.slug}" target="_blank">Bekijk op de site ↗</a></p>
+  <h1>${a.live === 1 ? "🔴" : "⚪"} ${a.title}</h1>
+  ${msg ? html`<p class="notice notice-ok">${msg}</p>` : ""}
+  ${a.status !== "published" ? html`<p class="notice">Let op: het artikel staat nog niet online. Updates verschijnen zodra je het artikel goedkeurt.</p>` : ""}
+  ${a.live !== 1 ? html`<form method="post"><input type="hidden" name="action" value="start"><button class="btn" type="submit">🔴 Liveblog starten</button></form>` : html`
+  <section class="adm-card">
+    <form method="post" class="form live-form">
+      <input type="hidden" name="action" value="add">
+      <label>Nieuwe update <small>(kort en feitelijk; **vet** kan)</small><textarea name="body" rows="4" required placeholder="bv. De brandweer heeft opgeschaald naar zeer grote brand. Omwonenden moeten ramen en deuren sluiten."></textarea></label>
+      <label class="check"><input type="checkbox" name="important" value="1"> Belangrijk (valt extra op)</label>
+      <button class="btn btn-big" type="submit">Plaats update</button>
+    </form>
+  </section>`}
+  ${suggestions.length ? html`<section class="adm-card"><h2>💡 Voorstellen (${suggestions.length})</h2><p class="muted small">Uit P2000 en nieuwe officiële berichten. Pas de tekst aan en plaats, of gooi weg.</p>
+    ${suggestions.map((u) => html`<form method="post" class="form live-sugg">
+      <input type="hidden" name="update" value="${u.id}">
+      <p class="small muted">${t(u.created_at)} · ${u.source || "voorstel"}</p>
+      <textarea name="body" rows="3">${u.body}</textarea>
+      <div class="adm-actions"><label class="check"><input type="checkbox" name="important" value="1"> Belangrijk</label>
+      <button class="btn btn-sm" name="action" value="publish">Plaats</button><button class="btn btn-ghost btn-sm" name="action" value="delete">Weg</button></div>
+    </form>`)}</section>` : ""}
+  <section class="adm-card"><h2>Geplaatst (${updates.length})</h2>
+    ${updates.length ? html`<ol class="live-admin-list">${updates.map((u) => html`<li${u.important ? raw(' class="important"') : ""}><b>${t(u.created_at)}</b> ${u.body}${u.author ? html` <small class="muted">(${u.author})</small>` : ""}
+      <form method="post" class="inline" data-confirm="Deze update verwijderen?"><input type="hidden" name="action" value="delete"><input type="hidden" name="update" value="${u.id}"><button class="btn btn-ghost btn-sm" type="submit">Verwijder</button></form></li>`)}</ol>` : html`<p class="muted">Nog geen updates.</p>`}
+  </section>
+  ${a.live === 1 ? html`<form method="post" data-confirm="Liveblog afsluiten?"><input type="hidden" name="action" value="stop"><button class="btn btn-ghost" type="submit">Liveblog afsluiten</button></form>` : ""}`;
+  return shell(`Live: ${a.title}`, body, "live");
+}

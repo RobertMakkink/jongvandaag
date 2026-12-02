@@ -18,9 +18,10 @@ import * as AS from "./views/admin-stats.js";
 import * as R from "./radar.js";
 import { createDraft, processItemNow, draftFromNotes } from "./pipeline.js";
 import * as P2K from "./p2000.js";
-import { onSevereIncident } from "./breaking.js";
+import { onSevereIncident, onIncidentUpdate } from "./breaking.js";
 import * as U from "./users.js";
 import * as RS from "./research.js";
+import * as LIVE from "./live.js";
 import * as AR from "./views/admin-research.js";
 
 const app = express();
@@ -101,6 +102,18 @@ app.get("/nieuws/:slug", (req, res, next) => {
   send(res, V.article(a));
 });
 
+// Liveblog: nieuwe updates voor lezers (wordt elke 20 seconden opgevraagd)
+app.get("/api/live/:id", (req, res) => {
+  const a = DB.articleById(Number(req.params.id));
+  if (!a || a.status !== "published" || !a.live) return res.status(404).json({ updates: [] });
+  const ups = LIVE.updatesFor(a.id, { afterId: Number(req.query.na) || 0 }).slice(0, 50);
+  res.set("Cache-Control", "public, max-age=10").json({
+    ended: a.live === 2,
+    last: ups[0] ? new Date(ups[0].created_at).toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }) : null,
+    updates: ups.map((u) => ({ id: u.id, html: String(V.liveUpdateHtml(u)) })),
+  });
+});
+
 // Keuren vanuit de telefoonmelding (ondertekende link, 24 uur geldig)
 app.post("/api/keur/:id/:action", (req, res) => {
   const id = Number(req.params.id), action = req.params.action;
@@ -130,7 +143,7 @@ app.post("/api/p2000", express.text({ type: () => true, limit: "64kb" }), async 
   if (token.length < 20 || !safeEq(given, token)) return res.status(401).send("ongeldige sleutel");
   res.status(204).end();
   try {
-    await P2K.handleMessages(P2K.parseReceiverLines(req.body), { onSevere: onSevereIncident, log: (m) => console.log(m) });
+    await P2K.handleMessages(P2K.parseReceiverLines(req.body), { onSevere: onSevereIncident, onUpdate: onIncidentUpdate, log: (m) => console.log(m) });
     setSetting("p2000_last_scan", new Date().toISOString());
   } catch (e) { console.error("P2000-ontvanger:", e.message); }
 });
@@ -331,6 +344,25 @@ function auth(req, res, next) {
   res.set("WWW-Authenticate", 'Basic realm="Redactie", charset="UTF-8"').status(401).send("Inloggen vereist");
 }
 app.use("/redactie", auth);
+
+// ---------- Redactie: liveblog ----------
+app.get("/redactie/live/:id", (req, res, next) => {
+  const a = DB.articleById(Number(req.params.id));
+  if (!a) return next();
+  sendAdmin(req, res, AS.livePage(a, { updates: LIVE.updatesFor(a.id), suggestions: LIVE.updatesFor(a.id, { suggested: true }), msg: String(req.query.msg || "") }));
+});
+app.post("/redactie/live/:id", (req, res, next) => {
+  const a = DB.articleById(Number(req.params.id));
+  if (!a) return next();
+  const b = req.body;
+  const back = (msg = "") => res.redirect(303, `/redactie/live/${a.id}${msg ? `?msg=${encodeURIComponent(msg)}` : ""}`);
+  if (b.action === "start") { LIVE.startLive(a.id); return back("Liveblog gestart. Plaats hieronder de eerste update."); }
+  if (b.action === "stop") { LIVE.endLive(a.id); return back("Liveblog afgesloten. Het blijft staan als afgelopen liveblog."); }
+  if (b.action === "add" && String(b.body || "").trim()) { LIVE.addUpdate({ articleId: a.id, body: b.body, important: !!b.important, author: req.editor }); if (!a.live) LIVE.startLive(a.id); return back("Update geplaatst."); }
+  if (b.action === "publish") { LIVE.publishUpdate(Number(b.update), { body: String(b.body || "").trim() || null, important: !!b.important, author: req.editor }); return back("Voorstel geplaatst."); }
+  if (b.action === "delete") { LIVE.deleteUpdate(Number(b.update)); return back("Verwijderd."); }
+  back();
+});
 
 // ---------- Redactie: onderzoek ----------
 const researchBusy = new Map(); // wat de AI nu doet (bedenken / onderzoeken)

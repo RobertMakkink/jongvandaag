@@ -148,6 +148,9 @@ async function processOne(item) {
   const dupBefore = await findDuplicate({ title: item.title, text: item.text }).catch(() => null);
   if (dupBefore) {
     db.prepare("UPDATE source_items SET status = 'skipped', note = ? WHERE id = ?").run(`dubbel met artikel ${dupBefore.id}`, item.id);
+    // Loopt er een liveblog over dit nieuws? Dan het nieuwe bericht als voorstel voor een update (redactie herschrijft het)
+    const { suggest } = await import("./live.js");
+    suggest(dupBefore.id, `${item.title}\n\n${String(item.text || "").replace(/\s+/g, " ").slice(0, 500)}`, `${item.org || item.source} (intern: herschrijf voor plaatsen)`);
     log(`  = dubbel, overgeslagen: ${item.title.slice(0, 70)} (al artikel ${dupBefore.id})`);
     return { made: 0 };
   }

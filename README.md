@@ -462,8 +462,15 @@ Waarom de redactie de onderzoeken checkt: een onthulling die niet klopt over een
 | `NS_API_KEY=` | Gratis sleutel van apiportal.ns.nl (product "Ns-App"): treinstoringen direct op de site |
 | `ONDERZOEK_PER_DAG=1` | Aantal AI-onderzoeken per dag (0 = uit) |
 | `P2000_TOKEN=` | Geheime sleutel voor de eigen P2000-ontvanger |
+| `WHATSAPP_TIP=` | Telefoonnummer voor tips via WhatsApp, met landcode zonder + (bv. 31612345678). Gebruik een apart nummer (bv. WhatsApp Business). |
 | `RADAR_FEEDS=` | Extra feeds voor de radar, bv. lokale nieuwssites: `Naam|https://.../rss,...` |
 
 Gemeenten, provincies, veiligheidsregio's en GGD'en: draai één keer `docker compose run --rm web npm run -s overheidsfeeds` (duurt 10-20 minuten). Daarna haalt de site hun nieuws vanzelf op.
 
 Redactieleden toevoegen: **👥 Gebruikers** in de redactie (alleen voor beheerders).
+
+## Liveblog
+
+Bij groot nieuws dat zich ontwikkelt: open het artikel in de redactie en klik rechts op **"Maak er een liveblog van"**. Plaats updates via de rode **🔴 Live**-knop in het menu (werkt goed op je telefoon). Lezers zien de updates vanzelf binnenkomen (elke 20 seconden), de voorpagina toont een LIVE-balk, en Google krijgt het als liveblog (kans op het LIVE-label in Top stories).
+
+Bij hele grote incidenten via P2000 (zeer grote brand, explosie, GRIP, trein- of vliegtuigongeluk) wordt het breaking-bericht automatisch een liveblog. Nieuwe alarmeringen ("traumaheli opgeroepen", opschaling) en nieuwe officiële berichten over hetzelfde nieuws komen erin als **voorstel**: pas de tekst aan en klik op Plaats. Klaar? "Liveblog afsluiten".

@@ -17,6 +17,8 @@ export const viewer = { name: "", role: "" };
 export function shell(title, body, active = "", { refresh = 0 } = {}) {
   const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
   const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
+  let liveOpen = [];
+  try { liveOpen = db.prepare("SELECT id, title FROM articles WHERE live = 1 AND status != 'rejected' ORDER BY live_started_at DESC LIMIT 3").all(); } catch { /* nog geen liveblogs */ }
   let researchTodo = 0;
   try { researchTodo = db.prepare("SELECT COUNT(*) n FROM research_topics WHERE status IN ('woo-nodig','concept') OR (status = 'woo-verstuurd' AND woo_deadline < ?)").get(new Date().toISOString()).n; } catch { /* nog geen onderzoek */ }
   let radarMissing = 0;
@@ -31,6 +33,7 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
   <nav class="adm-nav">
     <a href="/redactie/snel" class="${active === "snel" ? "on" : ""}">⚡ Snel keuren${n ? html` <b>${n}</b>` : ""}</a>
     <a href="/redactie/lijst" class="${active === "lijst" ? "on" : ""}">☰ Lijst keuren</a>
+    ${liveOpen.map((l) => html`<a href="/redactie/live/${l.id}" class="adm-live${active === "live" ? " on" : ""}">🔴 Live: ${l.title.slice(0, 28)}${l.title.length > 28 ? "…" : ""}</a>`)}
     <a href="/redactie/nieuw" class="${active === "nieuw" ? "on" : ""}">✍️ Nieuw artikel</a>
     <a href="/redactie/onderzoek" class="${active === "onderzoek" ? "on" : ""}">🔎 Onderzoek${researchTodo ? html` <b>${researchTodo}</b>` : ""}</a>
     <a href="/redactie/radar" class="${active === "radar" ? "on" : ""}">📡 Radar${radarMissing ? html` <b>${radarMissing}</b>` : ""}</a>
@@ -221,6 +224,11 @@ export function edit(a, { saved = false } = {}) {
     </form>
     <aside>
       <div class="side-box"><h2>Foto</h2><img class="adm-img" src="${imgSrc(a)}" alt=""><p class="small muted">${a.image_meta || "Eigen cover"}</p>${a.image_credit ? html`<p class="small">Onder de foto: <em>${a.image_credit}</em></p>` : ""}</div>
+      <div class="side-box"><h2>🔴 Liveblog</h2>
+        ${a.live === 1 ? html`<p><b>Live.</b> <a class="btn btn-sm" href="/redactie/live/${a.id}">Updates plaatsen →</a></p>`
+          : html`<form method="post" action="/redactie/live/${a.id}"><input type="hidden" name="action" value="start"><button class="btn btn-ghost btn-sm" type="submit">${a.live === 2 ? "Opnieuw live zetten" : "Maak er een liveblog van"}</button></form>
+          <p class="small muted">Voor groot nieuws dat zich nog ontwikkelt: updates met tijd, ververst vanzelf voor lezers.</p>`}
+      </div>
       <div class="side-box"><h2>Status</h2><p>${a.status}${a.published_at ? ` · online sinds ${nlDate(a.published_at)}` : ""}${a.reviewed_by ? ` · door ${a.reviewed_by}` : ""}</p>
       <p><a href="/redactie/voorbeeld/${a.id}" target="_blank">Voorbeeld op de site ↗</a></p></div>
       ${src ? html`<div class="side-box"><h2>Bron (intern)</h2><p><a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title}</a></p><details><summary>Brontekst</summary><pre class="adm-pre">${src.text}</pre></details></div>` : ""}

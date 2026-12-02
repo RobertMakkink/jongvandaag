@@ -54,7 +54,7 @@ export function card(a, variant = "card", { eager = false } = {}) {
     return html`<article class="row" style="--c:${c.color}">
       <a class="row-img" href="/nieuws/${a.slug}" tabindex="-1" aria-hidden="true">${img}</a>
       <div class="row-body">
-        <div class="meta">${sticker(a.category)}${time(a)}${placeTag(p)}</div>
+        <div class="meta">${a.live === 1 ? html`<span class="sticker sticker-live">🔴 LIVE</span>` : ""}${sticker(a.category)}${time(a)}${placeTag(p)}</div>
         <h3><a href="/nieuws/${a.slug}">${a.title}</a></h3>
         <p class="dek">${a.dek}</p>
       </div>

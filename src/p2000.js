@@ -134,9 +134,9 @@ async function fetchFeed() {
  * Eén ronde: nieuwe meldingen ophalen, ernstige bewaren en samenvoegen.
  * @param {{onSevere?: (incident) => Promise<void>|void, log?: Function}} opts
  */
-export async function scanP2000({ onSevere = null, log = () => {} } = {}) {
+export async function scanP2000({ onSevere = null, onUpdate = null, log = () => {} } = {}) {
   const items = await fetchFeed();
-  const kept = await handleMessages(items.reverse(), { onSevere, log });
+  const kept = await handleMessages(items.reverse(), { onSevere, onUpdate, log });
   setSetting("p2000_last_scan", new Date().toISOString());
   return kept;
 }

@@ -110,6 +110,24 @@
   tick();
   setInterval(tick, 60000);
 
+  // Liveblog: elke 20 seconden nieuwe updates ophalen
+  const live = $("[data-live]");
+  if (live) {
+    const list = $(".live-list", live);
+    let last = Number(live.dataset.last || 0);
+    const poll = () => fetch(`/api/live/${live.dataset.live}?na=${last}`, { cache: "no-store" }).then((r) => r.json()).then((d) => {
+      if (d.ended) { live.removeAttribute("data-live"); clearInterval(timer); }
+      if (!d.updates?.length) return;
+      const tmp = document.createElement("ol");
+      tmp.innerHTML = d.updates.map((u) => u.html).join("");
+      [...tmp.children].reverse().forEach((li) => { li.classList.add("fresh"); list.prepend(li); });
+      last = Math.max(last, ...d.updates.map((u) => u.id));
+      const head = $(".live-head", live);
+      if (head && d.last) head.lastChild.textContent = ` · laatste update ${d.last}`;
+    }).catch(() => {});
+    const timer = setInterval(() => { if (!document.hidden) poll(); }, 20000);
+  }
+
   // Bezoek tellen (zonder cookies): één klein seintje per pagina
   try {
     const hit = JSON.stringify({ p: location.pathname, r: document.referrer || "" });

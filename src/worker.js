@@ -9,7 +9,7 @@ import { getSetting, setSetting } from "./db.js";
 import { tick, ingest, processDue, activeSources, isFast } from "./pipeline.js";
 import { scan as radarScan, cleanupRadar } from "./radar.js";
 import { scanP2000, cleanupP2000 } from "./p2000.js";
-import { onSevereIncident } from "./breaking.js";
+import { onSevereIncident, onIncidentUpdate } from "./breaking.js";
 import { dailyResearch, checkWooDeadlines } from "./research.js";
 import { notifyRedactie } from "./notify.js";
 let lastResearchCheck = 0;
@@ -41,7 +41,7 @@ async function cycle() {
   // P2000: ernstige alarmeringen hebben altijd voorrang (melding + meteen een kort breaking-bericht)
   if (process.env.P2000 !== "uit" && process.env.P2000_FEED && now - lastP2000 >= P2000_EVERY) {
     lastP2000 = now;
-    scanP2000({ log: (m) => console.log(m), onSevere: onSevereIncident }).then(() => cleanupP2000()).catch((e) => console.error("P2000:", e.message));
+    scanP2000({ log: (m) => console.log(m), onSevere: onSevereIncident, onUpdate: onIncidentUpdate }).then(() => cleanupP2000()).catch((e) => console.error("P2000:", e.message));
   }
   // Onderzoek: elke ochtend één AI-onderzoek (concept), en verlopen Woo-termijnen melden
   if (now - lastResearchCheck >= 10 * 60_000) {
