@@ -31,7 +31,7 @@ export const SOURCES = { politie, rijksoverheid, knmi };
 for (const [key, host, label] of RIJKS) SOURCES[key] = rijksSource({ key, host, label });
 
 export const SOURCE_LABELS = Object.fromEntries([
-  ["politie", "Politie"], ["rijksoverheid", "Rijksoverheid"], ["knmi", "KNMI"], ["demo", "Demo"],
+  ["politie", "Politie"], ["rijksoverheid", "Rijksoverheid"], ["knmi", "KNMI"], ["demo", "Demo"], ["p2000", "Alarmering hulpdiensten (P2000)"],
   ...RIJKS.map(([k, , l]) => [k, l]),
 ]);
 

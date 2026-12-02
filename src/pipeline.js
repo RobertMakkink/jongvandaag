@@ -161,6 +161,18 @@ async function processOne(item) {
   return { made: 1 };
 }
 
+/** Ernstige P2000-alarmering: als bronbericht opslaan en meteen een kort breaking-artikel laten schrijven. */
+export async function breakingFromIncident(inc, { write = true } = {}) {
+  const { incidentAsSourceItem } = await import("./p2000.js");
+  const it = incidentAsSourceItem(inc);
+  const r = db.prepare(`INSERT OR IGNORE INTO source_items (source, source_uid, url, title, text, area, lat, lon, published_at)
+    VALUES (?,?,?,?,?,?,NULL,NULL,?)`).run(it.source, it.source_uid, it.url, it.title, it.text, it.area, it.published_at);
+  const row = db.prepare("SELECT id FROM source_items WHERE source = ? AND source_uid = ?").get(it.source, it.source_uid);
+  db.prepare("UPDATE p2000_incidents SET source_item_id = ? WHERE id = ?").run(row.id, inc.id);
+  if (r.changes && write && config.anthropicKey) return processItemNow(row.id);
+  return { made: 0 };
+}
+
 /** Nieuw concept dat de redactie zelf schrijft (komt pas online als de redacteur het goedkeurt). */
 export function createDraft({ title, category = "binnenland", body = "" }) {
   const now = new Date().toISOString();

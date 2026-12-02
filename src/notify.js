@@ -29,6 +29,24 @@ export async function notifyEditor(article, { breaking = false } = {}) {
   }
 }
 
+/** Ernstige P2000-alarmering: meteen een melding, met hoogste prioriteit. */
+export async function notifyIncident(inc) {
+  if (!config.ntfyUrl) return;
+  try {
+    const u = new URL(config.ntfyUrl);
+    await fetch(u.origin, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        topic: u.pathname.replace(/^\/+|\/+$/g, ""),
+        title: `🚨 ${inc.kind} in ${inc.town}`,
+        message: `${inc.summary || ""}\nLive alarmering (P2000). Er wordt meteen een kort bericht geschreven; check het in Snel keuren.`,
+        click: `${config.siteUrl}/redactie/radar#p${inc.id}`, priority: 5, tags: ["rotating_light"],
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (e) { console.error("P2000-melding mislukt:", e.message); }
+}
+
 /**
  * IndexNow: vertelt Bing, Yandex, Seznam en Naver meteen dat er een nieuwe pagina is.
  * (Google gebruikt de nieuws-sitemap; meld die aan in Google Search Console.)
