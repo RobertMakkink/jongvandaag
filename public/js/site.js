@@ -110,6 +110,12 @@
   tick();
   setInterval(tick, 60000);
 
+  // Bezoek tellen (zonder cookies): één klein seintje per pagina
+  try {
+    const hit = JSON.stringify({ p: location.pathname, r: document.referrer || "" });
+    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/hit", hit))) fetch("/api/hit", { method: "POST", body: hit, keepalive: true }).catch(() => {});
+  } catch (e) { /* niet erg */ }
+
   // Delen
   const share = $("[data-share]");
   if (share) {

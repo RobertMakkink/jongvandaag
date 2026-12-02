@@ -90,3 +90,75 @@ body.admin { background: var(--bg); }
 .fchip.on { background: var(--ink); color: var(--bg); border-color: var(--line); }
 .fchip.on b { background: var(--accent); color: #fff; }
 @media (max-width: 640px) { .flabel { width: 100%; } }
+
+/* ---------- Bezoekers & beveiliging ---------- */
+.adm-main { --viz: #257de0; --viz-hot: #1a5fae; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .adm-main { --viz: #338ced; --viz-hot: #7fb6f5; } }
+:root[data-theme="dark"] .adm-main { --viz: #338ced; --viz-hot: #7fb6f5; }
+.adm-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.adm-card { background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin: 0 0 16px; min-width: 0; }
+.adm-card h2 { margin: 0 0 6px; font-size: 19px; }
+.adm-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.adm-cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 860px) { .adm-cols, .adm-cols-3 { grid-template-columns: 1fr; } }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 0 0 16px; }
+.stat-tile { background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.stat-label { font-size: 13px; font-weight: 700; color: var(--muted); }
+.stat-num { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.stat-sub { font-size: 13px; color: var(--muted); }
+
+/* Staafdiagram */
+.viz { margin: 12px 0 4px; }
+.viz-plot { position: relative; height: 180px; margin-left: 40px; }
+.viz-grid span { position: absolute; left: 0; right: 0; border-top: 1px solid var(--soft-line); }
+.viz-grid i { position: absolute; right: calc(100% + 6px); top: -8px; font-style: normal; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.viz-bars { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--n), 1fr); align-items: end; border-bottom: 1px solid var(--ink-2); }
+.viz-col { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; outline: none; }
+.viz-bar { width: min(24px, calc(100% - 2px)); background: var(--viz); border-radius: 4px 4px 0 0; min-height: 0; }
+.viz-col.hot .viz-bar { background: var(--viz-hot); }
+.viz-col:hover, .viz-col:focus-visible { background: color-mix(in oklab, var(--viz) 10%, transparent); border-radius: 4px; }
+.viz-col:hover::after, .viz-col:focus-visible::after, .heat-cell:hover::after, .heat-cell:focus-visible::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5;
+  background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 600; padding: 5px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+}
+.viz-col:first-child:hover::after, .viz-col:nth-child(-n+3):hover::after { left: 0; transform: none; }
+.viz-col:nth-last-child(-n+3):hover::after { left: auto; right: 0; transform: none; }
+.viz-x { display: grid; grid-template-columns: repeat(var(--n), 1fr); margin-left: 40px; font-size: 11px; color: var(--muted); }
+.viz-x span { text-align: left; white-space: nowrap; overflow: visible; }
+.viz-table { margin-top: 8px; font-size: 14px; }
+.viz-table summary { cursor: pointer; color: var(--muted); }
+
+/* Drukte per weekdag en uur */
+.heat { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; overflow-x: auto; padding-top: 34px; }
+.heat-row { display: grid; grid-template-columns: 28px repeat(24, minmax(12px, 1fr)); gap: 2px; min-width: 420px; }
+.heat-head span { font-size: 11px; color: var(--muted); }
+.heat-day { font-size: 12px; font-weight: 700; color: var(--muted); align-self: center; }
+.heat-cell { position: relative; height: 22px; border-radius: 4px; background: color-mix(in oklab, var(--viz) var(--v), var(--bg-2)); outline: none; }
+.heat-cell:hover, .heat-cell:focus-visible { box-shadow: 0 0 0 2px var(--ink); }
+.heat-legend { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.heat-legend i { width: 18px; height: 12px; border-radius: 3px; background: color-mix(in oklab, var(--viz) var(--v), var(--bg-2)); }
+
+/* Ranglijst met dunne staafjes */
+.rank { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.rank-top { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.rank-top a, .rank-top span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-top b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rank-top small { font-weight: 400; color: var(--muted); }
+.rank-bar { height: 6px; background: var(--bg-2); border-radius: 999px; margin-top: 3px; overflow: hidden; }
+.rank-bar span { display: block; height: 100%; background: var(--viz); border-radius: 999px; }
+
+/* Beveiliging */
+.btn-sm { padding: 4px 10px; font-size: 13px; }
+.table-wrap { overflow-x: auto; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; word-break: break-all; }
+.sec-filter { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.sec-filter input { flex: 1; min-width: 180px; padding: 6px 10px; border: 2px solid var(--soft-line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+.sec-filter select { padding: 6px 8px; border-radius: 8px; border: 2px solid var(--soft-line); background: var(--bg); color: var(--ink); }
+.sec-table tr.sus td { background: color-mix(in oklab, #f2a600 14%, transparent); }
+.adm-table tr.blocked td { opacity: .6; }
+.sec-actions { white-space: nowrap; }
+.sec-actions .btn { margin: 0 2px 4px 0; }
+.badge-blocked { display: inline-block; background: #b3261e; color: #fff; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+.warn { color: #b3261e; font-weight: 600; }
+.block-form .help { font-size: 14px; color: var(--ink-2); }
+.block-form .help summary { cursor: pointer; color: var(--muted); }

@@ -1,0 +1,211 @@
+// Redactie: bezoekersstatistieken en beveiliging (blokkeren van IP's en apparaten).
+import { html, raw, nlDate, timeAgo } from "../util.js";
+import { shell } from "./admin.js";
+import { describeUa } from "../stats.js";
+
+const nf = new Intl.NumberFormat("nl-NL");
+const n = (x) => nf.format(Math.round(x || 0));
+const DAGEN = ["ma", "di", "wo", "do", "vr", "za", "zo"];
+const DAGEN_LANG = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"];
+const MAANDEN = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const shortDay = (d) => { const [, m, day] = d.split("-"); return `${Number(day)} ${MAANDEN[Number(m) - 1]}`; };
+const weekdayOf = (d) => DAGEN[(new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7];
+
+/** Mooie bovengrens voor de as (1, 2, 5 × 10^n). */
+function niceMax(v) {
+  if (v <= 4) return 4;
+  const p = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= v);
+}
+
+/** Staafdiagram in HTML (schaalt mee op de telefoon). bars: [{label, value, tip, hot}] */
+function bars(items, { axisEvery = 1, unit = "weergaven", label }) {
+  const max = niceMax(Math.max(...items.map((b) => b.value), 0));
+  return html`<figure class="viz" role="group" aria-label="${label}">
+    <div class="viz-plot">
+      <div class="viz-grid" aria-hidden="true">${[1, 0.5, 0].map((f) => html`<span style="bottom:${f * 100}%"><i>${n(max * f)}</i></span>`)}</div>
+      <div class="viz-bars" style="--n:${items.length}">
+        ${items.map((b) => html`<div class="viz-col${b.hot ? " hot" : ""}" tabindex="0" aria-label="${b.tip}: ${n(b.value)} ${unit}" data-tip="${b.tip}: ${n(b.value)} ${unit}">
+          <div class="viz-bar" style="height:${max ? (b.value / max) * 100 : 0}%"></div></div>`)}
+      </div>
+    </div>
+    <div class="viz-x" style="--n:${items.length}" aria-hidden="true">${items.map((b, i) => html`<span>${i % axisEvery === 0 ? b.label : ""}</span>`)}</div>
+  </figure>`;
+}
+
+/** Lijst met dunne staafjes (één kleur). rows: [{label, href?, value, sub?}] */
+function rank(rows, { empty = "Nog geen gegevens." } = {}) {
+  if (!rows.length) return html`<p class="muted">${empty}</p>`;
+  const max = Math.max(...rows.map((r) => r.value), 1);
+  const total = rows.reduce((a, r) => a + r.value, 0);
+  return html`<ol class="rank">${rows.map((r) => html`<li>
+    <div class="rank-top">${r.href ? html`<a href="${r.href}" target="_blank" rel="noopener">${r.label}</a>` : html`<span>${r.label}</span>`}
+      <b>${n(r.value)}${r.pct ? html`<small> · ${Math.round((r.value / total) * 100)}%</small>` : ""}</b></div>
+    <div class="rank-bar"><span style="width:${(r.value / max) * 100}%"></span></div>
+    ${r.sub ? html`<small class="muted">${r.sub}</small>` : ""}
+  </li>`)}</ol>`;
+}
+
+function tile(label, value, sub = "") {
+  return html`<div class="stat-tile"><span class="stat-label">${label}</span><strong class="stat-num">${value}</strong>${sub ? html`<span class="stat-sub">${sub}</span>` : ""}</div>`;
+}
+
+export function statsPage(o) {
+  const hourItems = o.hoursToday.map((h) => ({ label: String(h.h), value: h.views, tip: `${h.h}:00 – ${h.h}:59 vandaag (${n(h.visitors)} bezoekers)`, hot: h.h === o.hourNow }));
+  const dayItems = o.days.map((d) => ({ label: shortDay(d.day), value: d.views, tip: `${weekdayOf(d.day)} ${shortDay(d.day)} (${n(d.visitors)} bezoekers)` }));
+  const heatMax = Math.max(...o.heat.flat(), 0);
+  const busiest = heatMax ? (() => { let best = [0, 0]; o.heat.forEach((r, d) => r.forEach((v, h) => { if (v > o.heat[best[0]][best[1]]) best = [d, h]; })); return best; })() : null;
+  const peakToday = o.hoursToday.reduce((a, b) => (b.views > a.views ? b : a), { h: 0, views: 0 });
+  const empty = !o.month.views;
+
+  const body = html`
+  <div class="adm-head"><h1>Bezoekers</h1><span class="muted small">Ververst elke minuut · zonder cookies, privacyvriendelijk</span></div>
+  ${empty ? html`<p class="notice">Nog geen bezoekers geteld. Tellen begint zodra mensen de site bezoeken (na deze update).</p>` : ""}
+  <div class="stat-tiles">
+    ${tile("Nu op de site", n(o.now), "laatste 5 minuten")}
+    ${tile("Vandaag", n(o.today.visitors), `${n(o.today.views)} paginaweergaven`)}
+    ${tile("Gisteren", n(o.yesterday.visitors), `${n(o.yesterday.views)} paginaweergaven`)}
+    ${tile("Laatste 7 dagen", n(o.week.visitors), `${n(o.week.views)} paginaweergaven`)}
+    ${tile("Laatste 30 dagen", n(o.month.visitors), `${n(o.month.views)} paginaweergaven`)}
+  </div>
+
+  <section class="adm-card">
+    <h2>Vandaag per uur</h2>
+    <p class="muted small">Hoe laat wordt de site bezocht? ${peakToday.views ? `Drukste uur tot nu toe: ${peakToday.h}:00 – ${peakToday.h}:59 (${n(peakToday.views)} weergaven).` : ""} Het huidige uur is donkerder.</p>
+    ${bars(hourItems, { axisEvery: 3, label: "Paginaweergaven per uur vandaag" })}
+    <details class="viz-table"><summary>Toon als tabel</summary><table class="adm-table"><thead><tr><th>Uur</th><th>Weergaven</th><th>Bezoekers</th></tr></thead>
+      <tbody>${o.hoursToday.map((h) => html`<tr><td>${h.h}:00</td><td>${n(h.views)}</td><td>${n(h.visitors)}</td></tr>`)}</tbody></table></details>
+  </section>
+
+  <section class="adm-card">
+    <h2>Wanneer is het druk?</h2>
+    <p class="muted small">Gemiddeld aantal paginaweergaven per weekdag en uur, over de laatste 4 weken.${busiest ? ` Drukst: ${DAGEN_LANG[busiest[0]]} rond ${busiest[1]}:00.` : ""} Handig om te kiezen wanneer je het belangrijkste nieuws online zet.</p>
+    <div class="heat" role="table" aria-label="Drukte per weekdag en uur">
+      <div class="heat-row heat-head" role="row"><span></span>${Array.from({ length: 24 }, (_, h) => html`<span role="columnheader">${h % 3 === 0 ? h : ""}</span>`)}</div>
+      ${o.heat.map((row, d) => html`<div class="heat-row" role="row"><span class="heat-day" role="rowheader">${DAGEN[d]}</span>${row.map((v, h) => html`<span role="cell" class="heat-cell" tabindex="0" style="--v:${heatMax && v ? Math.max(8, Math.round((v / heatMax) * 100)) : 0}%" data-tip="${DAGEN_LANG[d]} ${h}:00 – ${h}:59: gemiddeld ${n(v)} weergaven" aria-label="${DAGEN_LANG[d]} ${h}:00: gemiddeld ${n(v)} weergaven"></span>`)}</div>`)}
+    </div>
+    <div class="heat-legend" aria-hidden="true"><span>rustig</span>${[8, 30, 55, 80, 100].map((v) => html`<i style="--v:${v}%"></i>`)}<span>druk</span></div>
+  </section>
+
+  <section class="adm-card">
+    <h2>Laatste 30 dagen</h2>
+    ${bars(dayItems, { axisEvery: 5, label: "Paginaweergaven per dag, laatste 30 dagen" })}
+    <details class="viz-table"><summary>Toon als tabel</summary><table class="adm-table"><thead><tr><th>Dag</th><th>Weergaven</th><th>Bezoekers</th></tr></thead>
+      <tbody>${[...o.days].reverse().map((d) => html`<tr><td>${weekdayOf(d.day)} ${shortDay(d.day)}</td><td>${n(d.views)}</td><td>${n(d.visitors)}</td></tr>`)}</tbody></table></details>
+  </section>
+
+  <div class="adm-cols">
+    <section class="adm-card"><h2>Meest gelezen vandaag</h2>
+      ${rank(o.topToday.map((a) => ({ label: a.title, href: `/nieuws/${a.slug}`, value: a.views, sub: `${n(a.visitors)} bezoekers` })), { empty: "Vandaag nog niets gelezen." })}</section>
+    <section class="adm-card"><h2>Meest gelezen deze week</h2>
+      ${rank(o.topWeek.map((a) => ({ label: a.title, href: `/nieuws/${a.slug}`, value: a.views, sub: `${n(a.visitors)} bezoekers` })))}</section>
+  </div>
+  <div class="adm-cols">
+    <section class="adm-card"><h2>Waar komen bezoekers vandaan?</h2><p class="muted small">Laatste 7 dagen, paginaweergaven.</p>
+      ${rank(o.refs.map((r) => ({ label: r.k, value: r.n, pct: true })))}</section>
+    <section class="adm-card"><h2>Populaire pagina's</h2><p class="muted small">Voorpagina, plaatsen en rubrieken (laatste 7 dagen).</p>
+      ${rank(o.topPages.map((p) => ({ label: p.path === "/" ? "Voorpagina" : p.path, href: p.path, value: p.views })))}</section>
+  </div>
+  <div class="adm-cols adm-cols-3">
+    <section class="adm-card"><h2>Apparaten</h2>${rank(o.devices.map((d) => ({ label: d.k, value: d.n, pct: true })))}</section>
+    <section class="adm-card"><h2>Systemen</h2>${rank(o.systems.map((d) => ({ label: d.k, value: d.n, pct: true })))}</section>
+    <section class="adm-card"><h2>Browsers</h2>${rank(o.browsers.map((d) => ({ label: d.k, value: d.n, pct: true })))}</section>
+  </div>
+  <p class="muted small">Totaal sinds het begin: ${n(o.total)} paginaweergaven. Bezoekers = unieke bezoekers per dag; dezelfde persoon op twee dagen telt twee keer.</p>`;
+  return shell("Bezoekers", body, "stats", { refresh: 60 });
+}
+
+// ---------- Beveiliging ----------
+const KINDS = { ip: "IP-adres", net: "Netwerk (reeks)", device: "Apparaat", ua: "Programma / bot" };
+const DUUR = [["1", "1 uur"], ["24", "24 uur"], ["168", "7 dagen"], ["720", "30 dagen"], ["", "Altijd"]];
+const until = (b) => (b.expires_at ? `tot ${nlDate(b.expires_at)}` : "altijd");
+/** Reeks rond een IP: IPv4 → /24, IPv6 → /48 */
+const netOf = (ip) => (ip.includes(":") ? `${ip.split(":").slice(0, 3).join(":")}::/48` : `${ip.split(".").slice(0, 3).join(".")}.0/24`);
+const blockLink = (kind, value, reason) => `/redactie/beveiliging?soort=${kind}&waarde=${encodeURIComponent(value)}&reden=${encodeURIComponent(reason)}#blokkeren`;
+
+function blockValue(b) {
+  if (b.kind === "device") { const [ip, ...ua] = b.value.split("|"); return html`${ip}<br><small class="muted">${describeUa(ua.join("|"))}</small>`; }
+  return b.value;
+}
+
+export function securityPage({ blocks, visitors, q, hours, prefill, myIp, msg }) {
+  const kind = KINDS[prefill.kind] ? prefill.kind : "ip";
+  const body = html`
+  <div class="adm-head"><h1>Beveiliging</h1><span class="muted small">Jouw IP-adres: <code>${myIp}</code> (die kun je niet blokkeren)</span></div>
+  ${msg ? html`<p class="notice">${msg}</p>` : ""}
+
+  <section class="adm-card" id="blokkeren">
+    <h2>Blokkeren</h2>
+    <form method="post" action="/redactie/beveiliging/blok" class="form block-form">
+      <div class="form-2">
+        <label>Wat blokkeren?<select name="kind">${Object.entries(KINDS).map(([k, l]) => html`<option value="${k}"${k === kind ? raw(" selected") : ""}>${l}</option>`)}</select></label>
+        <label>Hoe lang?<select name="hours">${DUUR.map(([v, l]) => html`<option value="${v}"${v === "168" ? raw(" selected") : ""}>${l}</option>`)}</select></label>
+      </div>
+      <label>Waarde<input name="value" value="${prefill.value}" placeholder="bv. 203.0.113.7, 203.0.113.0/24 of python-requests" required></label>
+      <label>Reden <small>(voor jezelf)</small><input name="note" value="${prefill.note}" maxlength="200" placeholder="bv. spamt het tipformulier"></label>
+      <button class="btn" type="submit">Blokkeren</button>
+      <details class="help"><summary>Wat is het verschil?</summary>
+        <ul>
+          <li><b>IP-adres</b>: één internetaansluiting (een huis, een telefoon op 4G, of een hele school).</li>
+          <li><b>Netwerk</b>: een hele reeks adressen tegelijk, bv. van een server die steeds een ander adres gebruikt. Let op: kan ook gewone bezoekers raken.</li>
+          <li><b>Apparaat</b>: dit IP-adres én deze browser samen. Kies je dit vanuit de lijst hieronder, dan blokkeer je precies dat ene apparaat. (Alleen de browsernaam blokkeren zou duizenden telefoons met hetzelfde model buitensluiten.)</li>
+          <li><b>Programma / bot</b>: alles met deze tekst in de browsernaam, bv. <code>python-requests</code> of <code>SemrushBot</code>. Goed tegen scrapers.</li>
+        </ul>
+        <p>Geblokkeerde bezoekers zien "Geen toegang". De redactie met het juiste wachtwoord komt er altijd in. De site blokkeert ook zelf: wie meer dan 600 pagina's per minuut opvraagt of 20 keer een fout redactie-wachtwoord intypt, is 1 uur geblokkeerd.</p>
+      </details>
+    </form>
+  </section>
+
+  <section class="adm-card">
+    <h2>Nu geblokkeerd <small class="muted">(${blocks.length})</small></h2>
+    ${blocks.length ? html`<div class="table-wrap"><table class="adm-table">
+      <thead><tr><th>Soort</th><th>Wie</th><th>Reden</th><th>Geldig</th><th>Tegengehouden</th><th></th></tr></thead>
+      <tbody>${blocks.map((b) => html`<tr${b.auto ? raw(' class="auto"') : ""}>
+        <td>${KINDS[b.kind] || b.kind}${b.auto ? html`<br><small class="muted">automatisch</small>` : ""}</td>
+        <td class="mono">${blockValue(b)}</td><td>${b.note || ""}</td><td>${until(b)}</td>
+        <td>${n(b.hits)}×${b.last_hit ? html`<br><small class="muted">${timeAgo(b.last_hit)}</small>` : ""}</td>
+        <td><form method="post" action="/redactie/beveiliging/weg"><input type="hidden" name="id" value="${b.id}"><button class="btn btn-ghost btn-sm" type="submit">Opheffen</button></form></td>
+      </tr>`)}</tbody></table></div>` : html`<p class="muted">Niemand geblokkeerd.</p>`}
+  </section>
+
+  <section class="adm-card">
+    <h2>Bezoekers per IP-adres</h2>
+    <form method="get" class="sec-filter">
+      <input name="q" value="${q}" placeholder="Zoek IP, browser of pagina">
+      <select name="uren" onchange="this.form.submit()">${[[1, "laatste uur"], [24, "laatste 24 uur"], [168, "laatste 7 dagen"]].map(([v, l]) => html`<option value="${v}"${v === hours ? raw(" selected") : ""}>${l}</option>`)}</select>
+      <button class="btn btn-ghost btn-sm" type="submit">Zoek</button>
+    </form>
+    <p class="muted small">Gemarkeerd = verdacht (veel niet-bestaande pagina's, foute inlogpogingen of heel veel verzoeken). IP-adressen worden na 7 dagen gewist.</p>
+    ${visitors.length ? html`<div class="table-wrap"><table class="adm-table sec-table">
+      <thead><tr><th>IP-adres</th><th>Apparaat</th><th>Verzoeken</th><th>Laatst</th><th>Blokkeren</th></tr></thead>
+      <tbody>${visitors.map((v) => {
+        const sus = v.notfound > 30 || v.unauth > 5 || v.n > 2000 || v.posts > 50;
+        return html`<tr class="${sus ? "sus" : ""}${v.block ? " blocked" : ""}">
+          <td class="mono"><a href="/redactie/beveiliging/ip/${encodeURIComponent(v.ip)}">${v.ip}</a>${v.ip === myIp ? html` <small class="muted">(jij)</small>` : ""}${v.block ? html`<br><small class="badge-blocked">geblokkeerd</small>` : ""}</td>
+          <td>${v.device}${v.uas > 1 ? html`<br><small class="muted">${v.uas} verschillende browsers</small>` : ""}</td>
+          <td>${n(v.n)}${v.notfound ? html`<br><small class="muted">${n(v.notfound)}× niet gevonden</small>` : ""}${v.unauth ? html`<br><small class="warn">${n(v.unauth)}× redactie zonder wachtwoord</small>` : ""}${v.posts ? html`<br><small class="muted">${n(v.posts)}× formulier</small>` : ""}</td>
+          <td>${timeAgo(v.last)}</td>
+          <td class="sec-actions">${v.ip === myIp ? "" : html`
+            <a class="btn btn-ghost btn-sm" href="${blockLink("ip", v.ip, "Verdacht gedrag")}">IP</a>
+            <a class="btn btn-ghost btn-sm" href="${blockLink("device", `${v.ip}|${v.ua || ""}`, "Dit apparaat")}">Apparaat</a>
+            <a class="btn btn-ghost btn-sm" href="${blockLink("net", netOf(v.ip), "Heel netwerk")}">Netwerk</a>`}</td>
+        </tr>`;
+      })}</tbody></table></div>` : html`<p class="muted">Geen bezoekers in deze periode.</p>`}
+  </section>`;
+  return shell("Beveiliging", body, "security");
+}
+
+export function ipPage(ip, rows, block) {
+  const body = html`
+  <p><a href="/redactie/beveiliging">← Beveiliging</a></p>
+  <div class="adm-head"><h1 class="mono">${ip}</h1>${block ? html`<span class="badge-blocked">geblokkeerd: ${block.note || ""}</span>` : ""}</div>
+  <p><a class="btn" href="${blockLink("ip", ip, "")}">Dit IP-adres blokkeren</a> <a class="btn btn-ghost" href="${blockLink("net", netOf(ip), "")}">Heel netwerk blokkeren</a></p>
+  <section class="adm-card"><h2>Laatste ${rows.length} verzoeken</h2>
+  ${rows.length ? html`<div class="table-wrap"><table class="adm-table">
+    <thead><tr><th>Tijd</th><th>Pagina</th><th>Resultaat</th><th>Apparaat</th></tr></thead>
+    <tbody>${rows.map((r) => html`<tr${r.blocked ? raw(' class="blocked"') : ""}><td>${nlDate(r.ts)}</td><td class="mono">${r.method !== "GET" ? `${r.method} ` : ""}${r.path}</td>
+      <td>${r.status}${r.blocked ? " (tegengehouden)" : r.status === 404 ? " (niet gevonden)" : r.status === 401 ? " (wachtwoord gevraagd)" : ""}</td>
+      <td><small>${describeUa(r.ua)}</small><br><a class="small" href="${blockLink("device", `${ip}|${r.ua || ""}`, "")}">dit apparaat blokkeren</a></td></tr>`)}</tbody></table></div>` : html`<p class="muted">Geen verzoeken bewaard (IP-adressen worden na 7 dagen gewist).</p>`}
+  </section>`;
+  return shell(ip, body, "security");
+}

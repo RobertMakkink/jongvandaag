@@ -13,6 +13,8 @@ import { coverSvg, findPhoto, photoFor, setPhoto } from "./images.js";
 import { esc } from "./util.js";
 import { onPublished } from "./notify.js";
 import { imgSrc } from "./views/components.js";
+import * as ST from "./stats.js";
+import * as AS from "./views/admin-stats.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -31,6 +33,34 @@ app.use((req, res, next) => {
   next();
 });
 
+// Beveiliging: geblokkeerde IP's/apparaten tegenhouden, te veel verzoeken afremmen, toegangslog bijhouden
+const QUIET = /^\/(static|media)\/|^\/api\/hit$|^\/favicon|^\/healthz$/;
+app.use((req, res, next) => {
+  const ip = ST.normIp(req.ip);
+  const ua = req.get("user-agent") || "";
+  const quiet = QUIET.test(req.path);
+  const isAdmin = req.path.startsWith("/redactie");
+  // De redactie met het juiste wachtwoord wordt nooit geblokkeerd (zo kun je jezelf niet buitensluiten)
+  const editor = isAdmin && validAdminHeader(req);
+  if (!editor) {
+    const block = ST.findBlock(ip, ua);
+    // Op /redactie zonder inloggegevens: gewoon om het wachtwoord vragen, zodat een redacteur er altijd in kan
+    const askLogin = block && isAdmin && !req.get("authorization");
+    if (block && !askLogin) {
+      ST.countBlocked(block);
+      if (!quiet) ST.logAccess({ ip, method: req.method, path: req.originalUrl, status: 403, ua, blocked: 1 });
+      return res.status(403).set("Cache-Control", "no-store").type("html")
+        .send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Geen toegang</title><body style="font:18px system-ui;padding:24px;max-width:560px"><h1>Geen toegang</h1><p>Je hebt op dit moment geen toegang tot deze site.</p>`);
+    }
+    if (!quiet && ST.rateCheck(ip)) return res.status(429).set("Retry-After", "3600").send("Te veel verzoeken. Probeer het later opnieuw.");
+  }
+  if (!quiet) res.on("finish", () => { try { ST.logAccess({ ip, method: req.method, path: req.originalUrl, status: res.statusCode, ua }); } catch { /* log mag nooit de site breken */ } });
+  next();
+});
+// Opruimen: IP-log na 7 dagen, losse bezoeken na 120 dagen, verlopen blokkades
+setInterval(() => { try { ST.cleanup(); } catch (e) { console.error("opruimen:", e.message); } }, 3600_000).unref();
+setTimeout(() => { try { ST.cleanup(); } catch { /* volgende keer */ } }, 10_000).unref();
+
 const STATIC_OPTS = {
   maxAge: "7d",
   setHeaders(res, file) {
@@ -45,7 +75,6 @@ const send = (res, page, status = 200, maxAge = 60) => {
   res.status(status).set("Cache-Control", `public, max-age=${maxAge}`).type("html").send(page);
 };
 const pageNum = (req) => Math.max(1, Math.min(500, parseInt(req.query.pagina, 10) || 1));
-const isBot = (ua = "") => /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|curl|wget|python|headless/i.test(ua);
 
 // ---------- Publiek ----------
 app.get("/", (req, res) => send(res, V.home(pageNum(req))));
@@ -53,8 +82,27 @@ app.get("/", (req, res) => send(res, V.home(pageNum(req))));
 app.get("/nieuws/:slug", (req, res, next) => {
   const a = DB.articleBySlug(req.params.slug);
   if (!a || a.status !== "published") return next();
-  if (!isBot(req.get("user-agent"))) DB.addView(a.id);
   send(res, V.article(a));
+});
+
+// Statistieken: de pagina stuurt na het laden een seintje (geen cookies; bots zonder JavaScript tellen niet mee)
+app.post("/api/hit", express.text({ type: () => true, limit: "2kb" }), (req, res) => {
+  res.status(204).end();
+  try {
+    const d = JSON.parse(String(req.body || "{}"));
+    const p = String(d.p || "");
+    if (!p.startsWith("/") || p.startsWith("/redactie") || p.length > 200) return;
+    const ua = req.get("user-agent") || "";
+    let articleId = null;
+    const m = /^\/nieuws\/([a-z0-9-]+)$/.exec(p);
+    if (m) {
+      const a = DB.articleBySlug(m[1]);
+      if (!a || a.status !== "published") return;
+      articleId = a.id;
+      if (!ST.isBot(ua)) DB.addView(a.id);
+    }
+    ST.recordHit({ ip: ST.normIp(req.ip), ua, path: p, ref: String(d.r || "").slice(0, 300), ownHost: req.get("host"), articleId });
+  } catch { /* ongeldig seintje negeren */ }
 });
 
 const CAT_ALIASES = { nederland: "binnenland", buitenland: "internationaal", school: "onderwijs", ov: "verkeer", gezondheid: "zorg" };
@@ -177,27 +225,72 @@ function forbidden(res) {
   res.status(403).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font:18px system-ui;padding:24px;max-width:560px"><h1>Even opnieuw</h1><p>Dit formulier is verlopen of kwam niet van de site. Ga terug, ververs de pagina (F5) en probeer het opnieuw.</p><p><a href="/redactie/snel">Naar Snel keuren</a></p>`);
 }
 
+/** Stuurt de browser het juiste redactie-wachtwoord mee? */
+function validAdminHeader(req) {
+  if (!config.adminPassword) return false;
+  const [type, val] = String(req.get("authorization") || "").split(" ");
+  if (type !== "Basic" || !val) return false;
+  const [u, ...rest] = Buffer.from(val, "base64").toString().split(":");
+  return safeEq(u, config.adminUser) && safeEq(rest.join(":"), config.adminPassword);
+}
+
 function auth(req, res, next) {
   if (!config.adminPassword) return res.status(503).type("html").send(A.setupNeeded());
   const [type, val] = String(req.get("authorization") || "").split(" ");
+  if (type === "Basic" && val && !validAdminHeader(req)) {
+    // Fout wachtwoord: tellen (te vaak = tijdelijk geblokkeerd) en even wachten, zodat raden traag gaat
+    ST.loginFailed(ST.normIp(req.ip));
+    return setTimeout(() => res.set("WWW-Authenticate", 'Basic realm="Redactie", charset="UTF-8"').status(401).send("Inloggen vereist"), 800);
+  }
   if (type === "Basic" && val) {
-    const [u, ...rest] = Buffer.from(val, "base64").toString().split(":");
-    if (safeEq(u, config.adminUser) && safeEq(rest.join(":"), config.adminPassword)) {
-      // Formulieren alleen vanaf onze eigen site: geldige beveiligingscode, of anders dezelfde herkomst
-      if (req.method === "POST" && !validFormToken(u, req.body?._t)) {
-        const origin = req.get("origin") || req.get("referer") || "";
-        let sameSite = false;
-        try { sameSite = !!origin && origin !== "null" && new URL(origin).host === req.get("host"); } catch { sameSite = false; }
-        if (!sameSite) { console.log(`redactie: formulier geweigerd (herkomst ${origin || "leeg"})`); return forbidden(res); }
-      }
-      req.editor = u;
-      res.set("Cache-Control", "no-store");
-      return next();
+    const [u] = Buffer.from(val, "base64").toString().split(":");
+    // Formulieren alleen vanaf onze eigen site: geldige beveiligingscode, of anders dezelfde herkomst
+    if (req.method === "POST" && !validFormToken(u, req.body?._t)) {
+      const origin = req.get("origin") || req.get("referer") || "";
+      let sameSite = false;
+      try { sameSite = !!origin && origin !== "null" && new URL(origin).host === req.get("host"); } catch { sameSite = false; }
+      if (!sameSite) { console.log(`redactie: formulier geweigerd (herkomst ${origin || "leeg"})`); return forbidden(res); }
     }
+    req.editor = u;
+    ST.trustIp(ST.normIp(req.ip)); // eigen netwerk van de redactie niet automatisch blokkeren
+    res.set("Cache-Control", "no-store");
+    return next();
   }
   res.set("WWW-Authenticate", 'Basic realm="Redactie", charset="UTF-8"').status(401).send("Inloggen vereist");
 }
 app.use("/redactie", auth);
+
+// ---------- Redactie: statistieken en beveiliging ----------
+app.get("/redactie/statistieken", (req, res) => sendAdmin(req, res, AS.statsPage(ST.overview())));
+app.get("/redactie/beveiliging", (req, res) => {
+  const q = String(req.query.q || "").trim().slice(0, 80);
+  const hours = [1, 24, 168].includes(Number(req.query.uren)) ? Number(req.query.uren) : 24;
+  const prefill = { kind: String(req.query.soort || ""), value: String(req.query.waarde || "").slice(0, 400), note: String(req.query.reden || "").slice(0, 200) };
+  sendAdmin(req, res, AS.securityPage({ blocks: ST.listBlocks(), visitors: ST.visitorsByIp({ hours, q }), q, hours, prefill, myIp: ST.normIp(req.ip), msg: String(req.query.msg || "") }));
+});
+app.get("/redactie/beveiliging/ip/:ip", (req, res) => {
+  const ip = ST.normIp(req.params.ip);
+  sendAdmin(req, res, AS.ipPage(ip, ST.ipDetail(ip), ST.findBlock(ip, "")));
+});
+app.post("/redactie/beveiliging/blok", (req, res) => {
+  const kind = String(req.body.kind || "");
+  const value = String(req.body.value || "").trim();
+  const err = ST.validateBlock(kind, value);
+  if (err) return res.redirect(303, `/redactie/beveiliging?msg=${encodeURIComponent(err)}&soort=${encodeURIComponent(kind)}&waarde=${encodeURIComponent(value)}`);
+  // Jezelf niet per ongeluk buitensluiten van de site
+  const me = ST.normIp(req.ip);
+  if ((kind === "ip" && ST.normIp(value) === me) || (kind === "device" && value.startsWith(me + "|"))) {
+    return res.redirect(303, `/redactie/beveiliging?msg=${encodeURIComponent("Dat is je eigen IP-adres. Die blokkeren we niet.")}`);
+  }
+  const hours = { "1": 1, "24": 24, "168": 168, "720": 720 }[String(req.body.hours)] || null;
+  ST.addBlock({ kind, value, note: `${String(req.body.note || "").trim() || "Handmatig"} (door ${req.editor})`, hours });
+  console.log(`beveiliging: ${req.editor} blokkeert ${kind} ${value.slice(0, 80)}${hours ? ` voor ${hours} uur` : ""}`);
+  res.redirect(303, `/redactie/beveiliging?msg=${encodeURIComponent("Geblokkeerd.")}`);
+});
+app.post("/redactie/beveiliging/weg", (req, res) => {
+  ST.removeBlock(Number(req.body.id));
+  res.redirect(303, `/redactie/beveiliging?msg=${encodeURIComponent("Blokkade opgeheven.")}`);
+});
 
 app.get("/redactie", (req, res) => {
   const status = ["review", "published", "rejected", "archief"].includes(req.query.status) ? req.query.status : "review";
