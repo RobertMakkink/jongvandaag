@@ -22,11 +22,13 @@ export function home(page = 1) {
     });
   }
   const top = DB.latest({ limit: 9 });
-  // Hoofdverhaal: het nieuwste artikel mét foto uit de laatste vier (anders gewoon het nieuwste)
-  const leadIdx = Math.max(0, top.slice(0, 4).findIndex((a) => a.image));
-  const lead = top[leadIdx];
-  const side = top.filter((_, i) => i !== leadIdx).slice(0, 8);
-  const used = top.map((a) => a.id);
+  // Hoofdverhaal: het verhaal dat nu op de meeste nieuwssites staat (laatste 12 uur), anders het nieuwste mét foto
+  const big = DB.biggest({ hours: 12, minHeat: 2, limit: 3 });
+  let lead = big[0] || null;
+  if (!lead) { const leadIdx = Math.max(0, top.slice(0, 4).findIndex((a) => a.image)); lead = top[leadIdx]; }
+  // "Net binnen": groot nieuws eerst, daarna de rest op tijd
+  const side = [...big.slice(1), ...top].filter((a, i, arr) => a && a.id !== lead?.id && arr.findIndex((x) => x.id === a.id) === i).slice(0, 8);
+  const used = [lead, ...side].filter(Boolean).map((a) => a.id);
   const trending = DB.trending(5);
   const rails = Object.keys(CATEGORIES)
     .map((k) => [k, DB.latest({ limit: 4, category: k, excludeIds: used, includeArchive: true })])

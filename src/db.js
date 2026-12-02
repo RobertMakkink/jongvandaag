@@ -100,6 +100,9 @@ if (!cols.has("photo_place")) db.exec("ALTER TABLE articles ADD COLUMN photo_pla
 const srcCols = new Set(db.prepare("PRAGMA table_info(source_items)").all().map((c) => c.name));
 if (!srcCols.has("credit")) db.exec("ALTER TABLE source_items ADD COLUMN credit TEXT");
 if (!srcCols.has("org")) db.exec("ALTER TABLE source_items ADD COLUMN org TEXT");
+// Op hoeveel nieuwssites staat dit nieuws? (uit de radar) Hoe meer, hoe meer voorrang en hoe hoger op de site.
+if (!srcCols.has("priority")) db.exec("ALTER TABLE source_items ADD COLUMN priority INTEGER NOT NULL DEFAULT 0");
+if (!cols.has("heat")) db.exec("ALTER TABLE articles ADD COLUMN heat INTEGER NOT NULL DEFAULT 0");
 
 // Eenmalig: publicatietijd van goedgekeurde artikelen = moment van binnenkomst (niet van goedkeuren)
 if (!db.prepare("SELECT 1 FROM settings WHERE key = 'published_at_is_created_v1'").get()) {
@@ -135,6 +138,13 @@ export function latest({ limit = 20, offset = 0, category = null, excludeIds = [
     return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${arch} AND a.category = ? ${ex} ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(category, limit, offset);
   }
   return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${arch} ${ex} ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(limit, offset);
+}
+
+/** Groot nieuws: artikelen die op de meeste andere nieuwssites staan (hitte uit de radar). */
+export function biggest({ hours = 12, minHeat = 2, limit = 3 } = {}) {
+  const since = new Date(Date.now() - hours * 3600_000).toISOString();
+  return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} AND a.archive = 0 AND a.heat >= ? AND COALESCE(a.published_at, a.created_at) >= ?
+    ORDER BY a.heat DESC, a.published_at DESC LIMIT ?`).all(minHeat, since, limit);
 }
 
 export function archiveList({ limit = 30, offset = 0 } = {}) {

@@ -138,7 +138,8 @@ const cutoffIso = () => new Date(Date.now() - config.maxItemAgeHours * 3600_000)
 /** Aantal verse berichten (nog niet verwerkt) die voorrang krijgen. */
 export function freshCount() {
   const since = new Date(Date.now() - config.breakingMinutes * 60_000).toISOString();
-  return db.prepare("SELECT COUNT(*) n FROM source_items WHERE status = 'new' AND attempts < 3 AND published_at >= ?").get(since).n;
+  // Vers nieuws, of nieuws dat op 3+ andere sites staat: meteen schrijven
+  return db.prepare("SELECT COUNT(*) n FROM source_items WHERE status = 'new' AND attempts < 3 AND (published_at >= ? OR priority >= 3)").get(since).n;
 }
 
 async function processOne(item) {
@@ -234,8 +235,8 @@ export async function processItemNow(itemId) {
 /** Verwerkt maximaal `limit` berichten, nieuwste eerst, met AI_CONCURRENCY tegelijk. */
 export async function processBatch(limit) {
   if (limit <= 0) return { made: 0 };
-  const items = db.prepare(`SELECT * FROM source_items WHERE status = 'new' AND attempts < 3 AND published_at >= ?
-    ORDER BY published_at DESC LIMIT ?`).all(cutoffIso(), limit);
+  const items = db.prepare(`SELECT * FROM source_items WHERE status = 'new' AND attempts < 3 AND (published_at >= ? OR priority >= 2)
+    ORDER BY priority DESC, published_at DESC LIMIT ?`).all(cutoffIso(), limit);
   for (const it of items) db.prepare("UPDATE source_items SET status = 'processing', attempts = attempts + 1 WHERE id = ?").run(it.id);
   let made = 0, stop = false, fatal = null;
   const queue = [...items];

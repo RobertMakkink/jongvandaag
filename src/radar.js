@@ -174,6 +174,9 @@ export async function scan({ log = () => {} } = {}) {
     const art = c.article_id || ours.find((a) => same(c.tok, a.tok, 0.45))?.id || null;
     const src = c.source_item_id || (art ? null : sources.find((s) => same(c.tok, s.tok, 0.45))?.id) || null;
     db.prepare("UPDATE radar_clusters SET sites = ?, article_id = ?, source_item_id = ? WHERE id = ?").run(sites, art, src, c.id);
+    // Hoe meer sites, hoe meer voorrang (schrijven) en hoe hoger op onze voorpagina
+    if (art) db.prepare("UPDATE articles SET heat = MAX(heat, ?) WHERE id = ?").run(sites, art);
+    if (src) db.prepare("UPDATE source_items SET priority = MAX(priority, ?) WHERE id = ?").run(sites, src);
     // Groot nieuws dat wij nog niet hebben: melding (één keer per cluster)
     if (sites >= 3 && !art && !c.notified && !c.dismissed) {
       db.prepare("UPDATE radar_clusters SET notified = 1 WHERE id = ?").run(c.id);

@@ -489,7 +489,7 @@ app.post("/redactie/artikel/:id", async (req, res, next) => {
 // Snel keuren: eerst vers nieuws, daarna archief. "Later" zet een artikel achteraan voor deze ronde.
 function nextForReview(skipIds = []) {
   const ex = skipIds.length ? `AND id NOT IN (${skipIds.map(Number).filter(Boolean).join(",") || 0})` : "";
-  return db.prepare(`SELECT * FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) ${ex} ORDER BY archive ASC, created_at DESC LIMIT 1`).get();
+  return db.prepare(`SELECT * FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) ${ex} ORDER BY archive ASC, heat DESC, created_at DESC LIMIT 1`).get();
 }
 const parseSkip = (s) => String(s || "").split(",").map(Number).filter(Boolean).slice(-200);
 // Lijst keuren
