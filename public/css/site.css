@@ -370,3 +370,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .catbar-track { padding-top: 7px; padding-bottom: 7px; }
   .cat-chip { font-size: 14px; padding: 6px 12px 6px 9px; }
 }
+
+/* Naamsvermelding onder de foto */
+.article-figure figcaption { font-size: 12px; color: var(--muted); background: var(--card); border-top: 2px solid var(--line); padding: 6px 12px; line-height: 1.4; }
+.article-figure figcaption a { color: inherit; text-decoration: underline; text-decoration-color: var(--soft-line); }

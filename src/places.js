@@ -56,6 +56,9 @@ export function nearby(p, n = 8) {
 const AMBIGUOUS = new Set(["nederland", "holland", "europa", "best", "born", "ee", "een", "echt", "lent", "nes", "goor", "heel", "hall", "haren", "elst", "epe", "mill",
   "wijk", "oost", "west", "noord", "zuid", "beek", "bunde", "doorn", "dongen", "kerk", "loo", "meer", "mijl", "rijs", "stad", "tuk", "ulft", "venhuizen", "vries", "weert", "wouw", "hoek", "laren", "putten", "baarn", "zelhem", "kamp", "molen", "plaats", "strand", "brug", "dijk", "veen", "horn", "ens"]);
 
+/** Is deze plaatsnaam ook een gewoon woord (of dubbelzinnig)? */
+export const isAmbiguous = (name) => AMBIGUOUS.has(slugify(String(name || "").replace(/\s*\(.*\)$/, "")));
+
 const nameIndex = new Map(); // genormaliseerde naam → [place]
 function addName(name, p) {
   const k = slugify(name);

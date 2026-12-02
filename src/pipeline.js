@@ -3,11 +3,10 @@ import { config } from "./config.js";
 import { db, getSetting, setSetting, tx } from "./db.js";
 import { SOURCES, ALL_SOURCES } from "./sources/index.js";
 import { rewrite } from "./writer.js";
-import { findPhoto } from "./images.js";
+import { photoFor, setPhoto } from "./images.js";
 import { resolveName, reverseGeocode, findInText, expand, bySlug, byId } from "./places.js";
 import { slugify, nlDay } from "./util.js";
 import { notifyEditor, onPublished } from "./notify.js";
-import { cat } from "./categories.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -119,6 +118,7 @@ export function saveArticle(a, { itemId = null, image = null, places = { ids: []
     return id;
   });
   if (archive) db.prepare("UPDATE articles SET archive = 1, news_date = ? WHERE id = ?").run(newsDate, id);
+  if (image) setPhoto(id, image);
   return id;
 }
 
@@ -148,7 +148,7 @@ async function processOne(item) {
   const a = res.article;
   const places = await locate(item, a);
   let image = null;
-  try { image = await findPhoto(a.image_query, cat(a.category).photo); } catch { image = null; }
+  try { image = await photoFor(a, places.primary); } catch { image = null; }
   const id = saveArticle(a, { itemId: item.id, image, places });
   db.prepare("UPDATE source_items SET status = 'done', note = ? WHERE id = ?").run(`artikel ${id}`, item.id);
   const saved = db.prepare("SELECT * FROM articles WHERE id = ?").get(id);

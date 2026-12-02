@@ -269,6 +269,7 @@ Met `PUBLISH_MODE=auto` gaat elk artikel meteen online, met een AI-melding. Zodr
 | Script | Wat het doet |
 |---|---|
 | `docker compose run --rm web npm run -s fotos` | Geeft alle artikelen zonder foto alsnog een rechtenvrije foto, ook artikelen die al online staan |
+| `docker compose run -d --name jv-fotos web npm run -s fotos -- --alles` | Geeft álle artikelen een Nederlandse foto die bij het onderwerp past (vervangt ook bestaande foto's; volgen met `docker logs --tail 3 jv-fotos`) |
 | `docker compose run --rm web npm run -s herindelen` | Verplaatst artikelen over het buitenland naar de rubriek Internationaal (met Haiku, kost minder dan $1) |
 
 ## Als eerste zijn
@@ -365,3 +366,16 @@ src/views/           alle pagina's (HTML)
 public/              stijl, scripts, lettertypes, iconen
 data/                plaatsen en kaart van Nederland
 ```
+
+## Foto's
+
+De site zoekt bij elk artikel een **Nederlandse** foto die bij het onderwerp past, op Wikimedia Commons:
+
+1. de plek + het onderwerp (bv. station Lelystad bij treinnieuws uit Lelystad);
+2. het onderwerp in Nederland (Nederlandse politieauto's, NS-treinen, het Binnenhof, een Nederlandse basisschool);
+3. de plek zelf (bij 112-nieuws alleen herkenningspunten zoals het station of het centrum, nooit een woonhuis);
+4. een Nederlandse foto die bij de rubriek past.
+
+Er komen geen foto's met herkenbare mensen, geen foto's van een échte brand, ongeluk of misdaad (dat zet lezers op het verkeerde been), en geen oude archieffoto's. Buitenlands nieuws mag een buitenlandse foto krijgen.
+
+Veel Nederlandse foto's hebben een **CC BY**- of **CC BY-SA**-licentie: gratis te gebruiken, mits de naam van de fotograaf erbij staat. Die staat daarom klein onder de foto ("Foto ter illustratie: Jan Jansen, CC BY-SA 4.0, via Wikimedia Commons"). Dat is een eis van de licentie, geen nieuwsbron. In de redactie kun je per artikel zelf zoeken ("station Almere", "politieauto") of automatisch een andere foto laten kiezen.

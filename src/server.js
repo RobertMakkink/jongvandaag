@@ -9,7 +9,7 @@ import * as V from "./views/pages.js";
 import * as A from "./views/admin.js";
 import * as P from "./places.js";
 import { CATEGORIES } from "./categories.js";
-import { coverSvg, findPhoto } from "./images.js";
+import { coverSvg, findPhoto, photoFor, setPhoto } from "./images.js";
 import { esc } from "./util.js";
 import { onPublished } from "./notify.js";
 import { imgSrc } from "./views/components.js";
@@ -237,10 +237,18 @@ app.post("/redactie/artikel/:id", async (req, res, next) => {
       const ins = db.prepare("INSERT OR IGNORE INTO article_places (article_id, place_id, primary_place) VALUES (?,?,?)");
       for (const id of ids) ins.run(a.id, id, id === P.expand(primary)[0] ? 1 : 0);
     });
-    if (b.no_image) db.prepare("UPDATE articles SET image = NULL, image_meta = NULL WHERE id = ?").run(a.id);
+    if (b.no_image) db.prepare("UPDATE articles SET image = NULL, image_meta = NULL, image_credit = NULL, image_credit_url = NULL WHERE id = ?").run(a.id);
     else if (String(b.image_query || "").trim()) {
-      const photo = await findPhoto(String(b.image_query).trim()).catch(() => null);
-      if (photo) db.prepare("UPDATE articles SET image = ?, image_meta = ?, image_query = ? WHERE id = ?").run(photo.file, photo.meta, String(b.image_query).trim(), a.id);
+      // Zelf zoeken: liefst een Nederlandse foto (Wikimedia Commons), anders een stockfoto
+      const term = String(b.image_query).trim().slice(0, 80);
+      const photo = await findPhoto({ search: term, category: b.category || a.category }).catch(() => null);
+      if (photo) setPhoto(a.id, photo);
+    } else if (b.new_photo) {
+      // Automatisch een andere Nederlandse foto zoeken bij dit artikel
+      const fresh = DB.articleById(a.id);
+      const prim = DB.placesOf(a.id).find((r) => r.primary_place)?.place_id || null;
+      const photo = await photoFor(fresh, prim).catch(() => null);
+      if (photo) setPhoto(a.id, photo);
     }
   }
   if (b.action === "approve") {

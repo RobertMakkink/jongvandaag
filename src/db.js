@@ -87,6 +87,10 @@ END;
 const cols = new Set(db.prepare("PRAGMA table_info(articles)").all().map((c) => c.name));
 if (!cols.has("archive")) db.exec("ALTER TABLE articles ADD COLUMN archive INTEGER NOT NULL DEFAULT 0");
 if (!cols.has("news_date")) db.exec("ALTER TABLE articles ADD COLUMN news_date TEXT");
+// Naamsvermelding van de fotograaf (CC BY / CC BY-SA) en welke fotozoeker de foto koos (2 = Nederlandse foto's)
+if (!cols.has("image_credit")) db.exec("ALTER TABLE articles ADD COLUMN image_credit TEXT");
+if (!cols.has("image_credit_url")) db.exec("ALTER TABLE articles ADD COLUMN image_credit_url TEXT");
+if (!cols.has("image_v")) db.exec("ALTER TABLE articles ADD COLUMN image_v INTEGER NOT NULL DEFAULT 0");
 db.exec("CREATE INDEX IF NOT EXISTS idx_articles_news ON articles(status, archive, news_date DESC)");
 
 export function getSetting(key, dflt = null) {

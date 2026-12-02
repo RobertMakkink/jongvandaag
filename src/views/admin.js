@@ -192,7 +192,8 @@ export function edit(a, { saved = false } = {}) {
       </div>
       <label>Plaatsen <small>(namen of slugs, met komma's, bv. "Almere, Lelystad")</small><input name="places" value="${pl.filter((p) => p.type !== "provincie").map((p) => p.name).join(", ")}"></label>
       <label>Alt-tekst foto<input name="image_alt" value="${a.image_alt || ""}" maxlength="200"></label>
-      <label>Andere foto zoeken <small>(Engelse zoekterm, leeg = huidige houden)</small><input name="image_query" placeholder="${a.image_query || "bv. train station"}"></label>
+      <label>Andere foto zoeken <small>(zoekterm, bv. "station Lelystad", "politieauto", "Binnenhof"; leeg = huidige houden)</small><input name="image_query" placeholder="bv. stadhuis Almere"></label>
+      <label class="check"><input type="checkbox" name="new_photo" value="1"> Automatisch een andere Nederlandse foto kiezen</label>
       <label class="check"><input type="checkbox" name="no_image" value="1"> Geen foto, gebruik de gekleurde cover</label>
       <div class="adm-actions">
         <button class="btn btn-ghost" name="action" value="save">Opslaan</button>
@@ -201,7 +202,7 @@ export function edit(a, { saved = false } = {}) {
       </div>
     </form>
     <aside>
-      <div class="side-box"><h2>Foto</h2><img class="adm-img" src="${imgSrc(a)}" alt=""><p class="small muted">${a.image_meta || "Eigen cover"}</p></div>
+      <div class="side-box"><h2>Foto</h2><img class="adm-img" src="${imgSrc(a)}" alt=""><p class="small muted">${a.image_meta || "Eigen cover"}</p>${a.image_credit ? html`<p class="small">Onder de foto: <em>${a.image_credit}</em></p>` : ""}</div>
       <div class="side-box"><h2>Status</h2><p>${a.status}${a.published_at ? ` · online sinds ${nlDate(a.published_at)}` : ""}${a.reviewed_by ? ` · door ${a.reviewed_by}` : ""}</p>
       <p><a href="/redactie/voorbeeld/${a.id}" target="_blank">Voorbeeld op de site ↗</a></p></div>
       ${src ? html`<div class="side-box"><h2>Bron (intern)</h2><p><a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title}</a></p><details><summary>Brontekst</summary><pre class="adm-pre">${src.text}</pre></details></div>` : ""}

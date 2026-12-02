@@ -128,7 +128,7 @@ export function article(a, { preview = false } = {}) {
       </div>
     </div>
   </header>
-  <figure class="article-figure"><img src="${imgSrc(a)}" alt="${a.image_alt || ""}" width="1200" height="675" fetchpriority="high"></figure>
+  <figure class="article-figure"><img src="${imgSrc(a)}" alt="${a.image_alt || ""}" width="1200" height="675" fetchpriority="high">${a.image ? html`<figcaption>Foto ter illustratie${a.image_credit ? html`: ${a.image_credit_url ? html`<a href="${a.image_credit_url}" target="_blank" rel="noopener nofollow">${a.image_credit}</a>` : a.image_credit}` : ""}</figcaption>` : ""}</figure>
   <div class="article-grid">
     <div class="prose">
       ${raw(renderMarkdown(a.body))}

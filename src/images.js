@@ -1,7 +1,9 @@
 // Rechtenvrije foto's zoeken en lokaal opslaan.
-//  - Zonder sleutel: Openverse (CC0 / publiek domein, o.a. Flickr) en Wikimedia Commons (alleen CC0 / publiek domein).
-//    Bij deze licenties is naamsvermelding niet verplicht.
-//  - Met sleutel (optioneel, vaak mooiere foto's): Pexels en Pixabay.
+//  - Eerst Nederlandse foto's van Wikimedia Commons: van de plek zelf (bv. station Lelystad) of van het
+//    onderwerp in Nederland (Nederlandse politieauto's, NS-treinen, het Binnenhof...).
+//    Licenties: CC0 / publiek domein, of CC BY / CC BY-SA. Bij die laatste twee moet de naam van de
+//    fotograaf erbij; die staat klein onder de foto (image_credit). Dat is geen nieuwsbron.
+//  - Daarna (vooral voor buitenland en tech) stockfoto's: Pexels en Pixabay (met sleutel), Openverse (CC0).
 // Herkomst en licentie worden intern bewaard (image_meta), voor het geval iemand vragen heeft.
 // Zonder resultaat maakt de site zelf een kleurrijke cover.
 import fs from "node:fs";
@@ -12,6 +14,8 @@ import { db } from "./db.js";
 import { cat } from "./categories.js";
 import sharp from "sharp";
 import { esc, sleep } from "./util.js";
+import { pickTopics } from "./photo-topics.js";
+import { isAmbiguous, byId, resolveName } from "./places.js";
 
 const UA = { "user-agent": config.userAgent };
 
@@ -27,7 +31,7 @@ db.exec("CREATE TABLE IF NOT EXISTS photo_cache (provider TEXT, query TEXT, resu
 async function cached(provider, query, fn) {
   const row = db.prepare("SELECT results FROM photo_cache WHERE provider = ? AND query = ? AND fetched_at > datetime('now','-14 days')").get(provider, query);
   if (row) return JSON.parse(row.results);
-  const results = await fn(query);
+  const results = await fn(query); // gooit een fout als de dienst niet antwoordt: dan niets onthouden
   db.prepare("INSERT INTO photo_cache(provider, query, results, fetched_at) VALUES(?,?,?,datetime('now')) ON CONFLICT DO UPDATE SET results = excluded.results, fetched_at = excluded.fetched_at")
     .run(provider, query, JSON.stringify(results));
   return results;
@@ -36,10 +40,11 @@ async function cached(provider, query, fn) {
 // Even pauzeren bij een dienst die "te veel verzoeken" (429) terugstuurt
 const pausedUntil = new Map();
 async function politeFetch(provider, url, opts = {}) {
-  if ((pausedUntil.get(provider) || 0) > Date.now()) return null;
-  const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(15000) });
-  if (res.status === 429) { pausedUntil.set(provider, Date.now() + 15 * 60_000); return null; }
-  return res.ok ? res : null;
+  if ((pausedUntil.get(provider) || 0) > Date.now()) throw new Error(`${provider} even gepauzeerd`);
+  const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(20000) });
+  if (res.status === 429) { pausedUntil.set(provider, Date.now() + 15 * 60_000); throw new Error(`${provider}: te veel verzoeken`); }
+  if (!res.ok) throw new Error(`${provider}: ${res.status}`);
+  return res;
 }
 
 // Geen herkenbare personen: een willekeurig gezicht naast een nieuwsbericht kan iemand ten onrechte ergens bij betrekken.
@@ -68,7 +73,6 @@ async function pexels(query) {
   if (!config.pexelsKey) return [];
   const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=15&orientation=landscape`;
   const res = await politeFetch("pexels", url, { headers: { Authorization: config.pexelsKey } });
-  if (!res) return [];
   const json = await res.json();
   return (json.photos || []).map((p) => ({
     provider: "pexels", id: p.id, url: p.src?.landscape || p.src?.large, title: p.alt, width: p.width, height: p.height,
@@ -80,7 +84,6 @@ async function pixabay(query) {
   if (!config.pixabayKey) return [];
   const url = `https://pixabay.com/api/?key=${encodeURIComponent(config.pixabayKey)}&q=${encodeURIComponent(query)}&image_type=photo&orientation=horizontal&safesearch=true&per_page=20&min_width=1200`;
   const res = await politeFetch("pixabay", url);
-  if (!res) return [];
   const json = await res.json();
   return (json.hits || []).map((h) => ({
     provider: "pixabay", id: h.id, url: h.largeImageURL || h.webformatURL, title: h.tags, width: h.imageWidth, height: h.imageHeight,
@@ -94,7 +97,6 @@ const openverseStock = (q) => openverse(q, "&source=stocksnap");
 async function openverse(query, extra = "") {
   const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&license=cc0,pdm&category=photograph&aspect_ratio=wide&mature=false&page_size=20${extra}`;
   const res = await politeFetch("openverse", url, { headers: UA });
-  if (!res) return [];
   const json = await res.json();
   return (json.results || []).map((r) => ({
     provider: "openverse", id: r.id, url: r.url, title: r.title, tags: (r.tags || []).map((t) => t.name), width: r.width, height: r.height,
@@ -102,28 +104,174 @@ async function openverse(query, extra = "") {
   }));
 }
 
-// Wikimedia Commons: veel Nederlandse foto's, maar we nemen alleen CC0 / publiek domein.
-const FREE_COMMONS = /^(cc0|public domain|pd|pdm)/i;
-async function commons(query) {
-  const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${encodeURIComponent(query + " filetype:bitmap")}&gsrnamespace=6&gsrlimit=40&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=1400`;
+// ---------- Wikimedia Commons ----------
+// CC0 / publiek domein, of CC BY / CC BY-SA (naam fotograaf onder de foto). Geen GFDL-only of andere licenties.
+const COMMONS_LICENSE = /^(cc0|cc-zero|public domain|pd|pdm|cc by(-sa)? [1-4]\.[05]( [a-z-]{2,6})?)$/i;
+const strip = (h) => String(h || "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+const shorten = (t, n = 60) => (t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, "") + "…");
+
+/** Korte omschrijving uit de bestandsnaam ("Houtribsluizen, Lelystad 07-03-2022 (actm.) 10" → "Houtribsluizen, Lelystad"). */
+function altFrom(title) {
+  const t = title.replace(/\(.*?\)/g, " ").replace(/\b(IMG|DSC|DSCN|DSCF|PXL|P)[_ -]?\d+\b/gi, " ").replace(/\S*\d{4,}\S*/g, " ").replace(/\b(IMG|DSC|DSCN|DSCF|PXL)\b/g, " ")
+    .replace(/\b\d{1,4}[-.]\d{1,2}[-.]\d{1,4}( \d{1,2}[.:]\d{2}([.:]\d{2})?)?\b/g, " ").replace(/\b(RM)?\d+\b/g, " ")
+    .replace(/[_]+/g, " ").replace(/\s+/g, " ").replace(/\s+([,.;:])/g, "$1").replace(/([,.;:])(?=[,.;:])/g, "").replace(/(\s*[-,.;:])+\s*$/g, "").replace(/^[\s,.;:-]+/, "").trim();
+  return /\p{L}{3,}/u.test(t) && t.length <= 90 ? t : null;
+}
+
+/** Zoeken op Commons. key = "sortering::zoekopdracht". Alleen bruikbare, recente foto's (2008 of later). */
+async function commonsSearch(key) {
+  const i = key.indexOf("::");
+  const sort = key.slice(0, i), search = key.slice(i + 2);
+  const fields = "LicenseShortName|Artist|Attribution|AttributionRequired|DateTimeOriginal|DateTime|Categories|ImageDescription";
+  const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${encodeURIComponent(search + " filetype:bitmap")}&gsrnamespace=6&gsrlimit=50&gsrsort=${sort}&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=1280&iiextmetadatafilter=${encodeURIComponent(fields)}`;
   const res = await politeFetch("commons", url, { headers: UA });
-  if (!res) return [];
-  const json = await res.json();
-  return Object.values(json.query?.pages || {}).flatMap((p) => {
+  const json = await res.json().catch(() => null);
+  if (!json || json.error) throw new Error(`commons: ${json?.error?.info || "geen antwoord"}`);
+  return Object.values(json.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0)).flatMap((p) => {
     const ii = p.imageinfo?.[0];
     const md = ii?.extmetadata || {};
-    const lic = md.LicenseShortName?.value || "";
-    if (!ii || !FREE_COMMONS.test(lic) || !/\.(jpe?g)$/i.test(p.title)) return [];
-    // Alleen echte, recente foto's (geen oude prenten of schilderijen)
-    const year = Number((/(19|20)\d\d/.exec(String(md.DateTimeOriginal?.value || md.DateTime?.value || "")) || [])[0]);
-    if (!year || year < 2000) return [];
-    const desc = String(md.ImageDescription?.value || "").replace(/<[^>]+>/g, " ");
+    const lic = strip(md.LicenseShortName?.value);
+    if (!ii || !COMMONS_LICENSE.test(lic) || !/\.jpe?g$/i.test(p.title)) return [];
+    // Alleen echte, recente foto's (geen oude prenten, schilderijen of archieffoto's)
+    const year = Number((/\b(19|20)\d\d\b/.exec(strip(md.DateTimeOriginal?.value)) || [])[0]);
+    if (!year || year < 2008) return [];
+    const title = p.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, "");
+    const cats = String(md.Categories?.value || "");
+    const desc = strip(md.ImageDescription?.value).slice(0, 400);
+    const needsCredit = /^cc by/i.test(lic) || String(md.AttributionRequired?.value) === "true";
+    const attribution = strip(md.Attribution?.value);
+    const author = shorten((attribution && attribution.length < 80 ? attribution : strip(md.Artist?.value) || "onbekende fotograaf")
+      .replace(/\s*\(.*?\)/g, "").replace(/\s*[-–|]\s*(wikimedia commons|own work|eigen werk).*$/i, "").replace(/^(foto|photo)( is gemaakt)?( door| by)?:?\s*/i, "").replace(/^(.+) \1$/, "$1").replace(/^unknown author$/i, "onbekende fotograaf").trim() || "onbekende fotograaf", 48);
     return [{
-      provider: "commons", id: p.pageid, url: ii.thumburl || ii.url, title: p.title.replace(/^File:|\.[a-z]+$/gi, ""),
-      tags: [String(md.Categories?.value || "").replace(/\|/g, " "), desc.slice(0, 600)], width: ii.width, height: ii.height,
-      meta: `${lic} via Wikimedia Commons: ${p.title} (${ii.descriptionurl})`,
+      provider: "commons", id: p.pageid, url: ii.thumburl || ii.url, title, cats, desc,
+      tags: [cats.replace(/\|/g, " "), desc], width: ii.width, height: ii.height,
+      meta: `${lic} via Wikimedia Commons: ${p.title} door ${author} (${ii.descriptionurl})`,
+      credit: needsCredit ? `${author}, ${lic}, via Wikimedia Commons` : null,
+      creditUrl: needsCredit ? ii.descriptionurl : null,
+      alt: altFrom(title),
     }];
   });
+}
+const wikimedia = (query) => commonsSearch(`relevance::${query}`);
+
+// Geen herkenbare personen (ook in het Nederlands), en geen foto's van een echt ongeluk, een echte brand of
+// een echte misdaad: zo'n foto bij een ander bericht zet lezers op het verkeerde been.
+const PEOPLE_NL = /\b(mensen|kinderen|kind|jongen|jongens|meisje|meisjes|vrouw|vrouwen|heer|dame|portret|bezoekers|publiek|leerlingen|scholieren|agenten|agent|politieagent|politieagenten|brandweerman|brandweerlieden|officers?|firefighters?|soldiers?|militairen|demonstranten|passengers|reizigers|supporters|fans)\b/i;
+const INCIDENT = /\b(brand (aan|in|bij|op|te)|uitslaande|ongeval|ongeluk|aanrijding|crash|crashed|collision|accident|wreck|wrak|steekpartij|schietpartij|shooting|stabbing|explosie|explosion|plofkraak|overval|robbery|moord|murder|liquidatie|arrest|arrestatie|aanhouding|demonstratie|demonstration|protest|protesters|rellen|riots?|slachtoffers?|victims?|uitvaart|funeral|herdenking|memorials?|begrafenis|crime scene|plaats delict|fire at|fire in|fire on|burning|burnt|burned|afgebrand|uitgebrand|damage|schade|incident|calamiteit|evacuat\w*|ontruim\w*)\b/i;
+const BAD_COMMONS = new RegExp(BAD.source.replace("|1[89]\\d\\d", ""), "i"); // bouwjaren in categorieën zijn geen probleem
+const BAD_NL = /(\w*museum\w*|\bsigns?\b|\bbord(je|en)?\b|\bsticker|\bgraffiti\b|\badvert\w*|\breclame\w*|\bcellar\b|\bkelder\b|\binteri(or|eur)\b|\bceiling\b|\bplafond\b|\btoilet\w*|\bdetail\b|\bdestroyed\b|\bverwoest\w*|\bomgewaaid\w*|\bstormschade\b|\bfallen tree|\bcourtesy call\b|\bwreath\b|\bkrans\w*|\btentoonstelling\b|\bexhibition\b|\bmodel train|\bmodelspoor\w*|\bminiature\b|\btoy\b|\bspeelgoed\b|\blego\b|\bmurals?\b|\bmuurschildering\w*|\bhistoric\w*|\barchiv\w*|\barchief\w*|\bcollecti(e|on)\b|\bscan(ned)?\b|\bresidents\b|\bbewoners\b|\brescued\b|\bin memory\b|\bstandbeeld\w*|\bbuste\b|\bbeeld van\b|\bmonument voor\b)/i;
+const FOREIGN_SCRIPT = /[\u0400-\u04ff\u0590-\u06ff\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const NOT_NL = /\b(belgi[eë]|belgium|belgian|vlaanderen|flanders|brussel|brussels|antwerpen|antwerp|wallonia|germany|deutschland|duitsland|france|frankrijk|united kingdom|england|scotland|wales|united states|usa|new york|canada|australia|south africa|zuid-afrika|norway|norge|denmark|sweden|suriname|curaçao|aruba|bonaire|sint maarten|indonesia|japan|china|russia|rusland|moscow|moskou|ukraine|oekraïne|kyiv|kiev|poland|polen|spain|spanje|italy|italië|turkey|turkije|morocco|marokko|cambodia|cambodja|international criminal court|internationaal strafhof|icc|tribunal|tribunaal)\b/i;
+const DUTCH = /\b(netherlands|nederland|dutch|holland|rijksmonument\w*|gemeentelijk\w* monument\w*|noord-holland|zuid-holland|north holland|south holland|gelderland|overijssel|drenthe|groningen|friesland|fryslân|flevoland|zeeland|noord-brabant|north brabant|limburg|utrecht)\b/i;
+const LANDMARK = /\b(station|stadhuis|gemeentehuis|raadhuis|city hall|town hall|centrum|centre|center|markt|market|plein|square|haven|harbou?r|kerk|church|toren|tower|skyline|panorama|gezicht|view|luchtfoto|aerial|brug|bridge|sluis|lock|molen|windmill|park|strand|beach|dijk|dike|kanaal|canal|gracht|rivier|river|meer|lake|politiebureau|police station)\b/i;
+const PLACE_ALIAS = { "den haag": ["The Hague", "'s-Gravenhage"], "'s-hertogenbosch": ["Den Bosch"], "den bosch": ["'s-Hertogenbosch"] };
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const hay = (c) => `${c.title} ${c.cats} ${c.desc || ""}`;
+
+/** Is dit zeker een Nederlandse foto? (land of een Nederlandse plaats in de categorieën) */
+function isDutch(c) {
+  if (DUTCH.test(hay(c))) return true;
+  return c.cats.split("|").some((k) => {
+    const m = /\b(?:in|of) ([A-Z'][^|]+)$/.exec(k);
+    const name = m?.[1].replace(/\s*\(.*\)$/, "").trim();
+    return name && !isAmbiguous(name) && !!resolveName(name);
+  });
+}
+
+function okCommons(c, { intl = false } = {}) {
+  const h = hay(c);
+  if (PEOPLE.test(h) || PEOPLE_NL.test(h) || BAD_COMMONS.test(h) || BAD_NL.test(h) || INCIDENT.test(h)) return false;
+  if (FOREIGN_SCRIPT.test(`${h} ${c.credit || ""} ${c.meta || ""}`)) return false;
+  // Een nietszeggende bestandsnaam ("IMG 2041") zegt ook niets over wat er op de foto staat
+  if (!c.alt) return false;
+  if (!intl && (NOT_NL.test(h) || !isDutch(c))) return false;
+  if (!c.url || (c.width && c.width < 900)) return false;
+  if (c.width && c.height) { const r = c.width / c.height; if (r < 1.25 || r > 2.4) return false; }
+  return true;
+}
+
+/** Staat deze (Nederlandse) plaats in de titel of categorieën van de foto? */
+function placeMatcher(name) {
+  const base = String(name).replace(/\s*\(.*\)$/, "").trim();
+  const names = [base, ...(PLACE_ALIAS[base.toLowerCase()] || [])];
+  const re = new RegExp(`(^|[^\\p{L}])(${names.map(escRe).join("|")})([^\\p{L}]|$)`, "iu");
+  const own = names.map((n) => n.toLowerCase());
+  return (c) => {
+    const cats = c.cats.split("|");
+    if (!re.test(c.title) && !cats.some((k) => re.test(k))) return false;
+    // Zeker weten dat het de Nederlandse plaats is (niet Amsterdam in New York of Bergen in Noorwegen)
+    return DUTCH.test(hay(c)) || cats.some((k) => own.some((n) => { const l = k.toLowerCase(); return l === n || l.endsWith(` in ${n}`) || l.endsWith(` of ${n}`); }));
+  };
+}
+
+const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+async function tryDownload(list) {
+  for (const pick of list) {
+    try {
+      const file = await download(pick.url);
+      markUsed(pick.provider, pick.id);
+      return { file, meta: pick.meta, credit: pick.credit || null, creditUrl: pick.creditUrl || null, alt: pick.alt || null };
+    } catch { /* volgende proberen */ }
+  }
+  return null;
+}
+
+/**
+ * Nederlandse foto die bij het onderwerp past. Volgorde:
+ *  1. de plek + het onderwerp (station Lelystad, stadhuis Almere)
+ *  2. het onderwerp in Nederland (Nederlandse politieauto's, NS-treinen, het Binnenhof)
+ *  3. de plek zelf (bij 112-nieuws alleen herkenningspunten, geen woonhuizen)
+ *  4. een Nederlandse foto die bij de rubriek past
+ * Eerst foto's die nog nooit gebruikt zijn; pas als alles al eens gebruikt is, de foto die het langst geleden gebruikt is.
+ * Buitenland en tech mogen ook gewone stockfoto's krijgen.
+ */
+async function findDutchPhoto({ query = "", place = null, category = "", title = "", tags = [], search = null } = {}) {
+  const intl = category === "internationaal";
+  const steps = [];
+  const pname = place && !isAmbiguous(place) && String(place).replace(/\s*\(.*\)$/, "").length >= 3 ? String(place).replace(/\s*\(.*\)$/, "") : null;
+  const inPlace = pname ? placeMatcher(pname) : null;
+  let stockOk = intl;
+  if (search) {
+    // De redactie zoekt zelf: liefst Nederlands, anders alles wat past
+    steps.push({ q: `relevance::${search}`, ok: (c) => DUTCH.test(hay(c)) && relevant(c, search) });
+    steps.push({ q: `relevance::${search}`, ok: (c) => relevant(c, search), intl: true });
+    stockOk = true;
+  } else {
+    const { topics, fallback } = pickTopics({ query, title, tags, category });
+    if (topics.some((t) => t.anywhere)) stockOk = true;
+    if (!intl) {
+      if (inPlace) for (const t of topics) steps.push({ q: `relevance::"${pname}" ${t.word}`, ok: (c) => inPlace(c) && t.must.test(`${c.title} ${c.cats}`) });
+      // Categorieën op volgorde van hoe goed ze passen; het onderwerp moet ook echt in titel of categorieën staan
+      const topicOk = (t) => (c) => t.must.test(`${c.title} ${c.cats}`);
+      for (const t of topics) for (const k of t.cats) steps.push({ q: `create_timestamp_desc::deepcat:"${k}"`, ok: topicOk(t) }, { q: `random::deepcat:"${k}"`, ok: topicOk(t) });
+      if (inPlace) steps.push({ q: `relevance::intitle:"${pname}"`, ok: (c) => inPlace(c) && (category !== "112" || LANDMARK.test(`${c.title} ${c.cats}`)) });
+      if (fallback) for (const k of fallback.cats) steps.push({ q: `create_timestamp_desc::deepcat:"${k}"`, ok: topicOk(fallback) }, { q: `random::deepcat:"${k}"`, ok: topicOk(fallback) });
+    } else if (query) {
+      steps.push({ q: `relevance::${query}`, ok: (c) => relevant(c, query), intl: true });
+    }
+  }
+
+  const seen = new Map();
+  for (const step of steps) {
+    let cands;
+    try { cands = await cached("wikimedia", step.q, commonsSearch); } catch (e) { if (process.env.DEBUG_PHOTOS) console.log(`    [foto] ${step.q}: ${e.message}`); continue; }
+    const total = cands.length;
+    cands = cands.filter((c) => okCommons(c, { intl: intl || step.intl }) && (!step.ok || step.ok(c)));
+    if (process.env.DEBUG_PHOTOS) console.log(`    [foto] ${step.q}: ${total} gevonden, ${cands.length} bruikbaar`);
+    for (const c of cands) if (!seen.has(c.id)) seen.set(c.id, c);
+    // Nog nooit gebruikt: willekeurig uit de beste 8, zodat de site er niet steeds hetzelfde uitziet
+    const fresh = cands.filter((c) => !lastUsed(c.provider, c.id));
+    const got = await tryDownload(shuffle(fresh.slice(0, 8)).slice(0, 3));
+    if (got) return got;
+  }
+  if (stockOk) {
+    const got = await findStockPhoto(search || query, cat(category).photo);
+    if (got) return got;
+  }
+  // Alles al eens gebruikt: de foto die het langst geleden gebruikt is
+  const lru = [...seen.values()].map((c) => ({ ...c, last: lastUsed(c.provider, c.id) || "" })).sort((a, b) => (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
+  return tryDownload(lru.slice(0, 3));
 }
 
 // Foto downloaden en verkleinen naar een lichte WebP (1200 breed) plus een kleine versie (600 breed) voor kaartjes.
@@ -147,14 +295,23 @@ async function download(url) {
   return file;
 }
 
-const PROVIDERS = { pexels, pixabay, openverseStock, openverse, commons };
+const PROVIDERS = { pexels, pixabay, openverseStock, openverse, wikimedia };
 
 /**
- * Zoekt een passende rechtenvrije foto. Geeft {file, meta} of null.
- * @param {string} query  Engelse zoekterm van de AI
- * @param {string} [fallback]  algemene zoekterm (bijv. van de rubriek) als de eerste niets oplevert
+ * Zoekt een passende rechtenvrije foto. Geeft {file, meta, credit, creditUrl, alt} of null.
+ *  - findPhoto({ query, place, category, title, tags })  → Nederlandse foto bij het onderwerp (aanbevolen)
+ *  - findPhoto({ search, category })                     → de redactie zoekt zelf
+ *  - findPhoto(query, fallback)                           → alleen stockfoto's (oude manier)
  */
-export async function findPhoto(query, fallback = null) {
+export async function findPhoto(arg, fallback = null) {
+  // v: welke zoeker de foto koos (2 = Nederlandse foto's, 1 = alleen stock)
+  if (arg && typeof arg === "object") { const r = await findDutchPhoto(arg); return r && { ...r, v: 2 }; }
+  const r = await findStockPhoto(arg, fallback);
+  return r && { ...r, v: 1 };
+}
+
+/** Stockfoto zoeken met een (Engelse) zoekterm, met een algemene zoekterm als terugval. */
+async function findStockPhoto(query, fallback = null) {
   if (!query && !fallback) return null;
   const words = String(query || "").trim().split(/\s+/);
   const queries = [...new Set([query, words.slice(0, 2).join(" "), words.slice(-2).join(" "), fallback])].filter((q) => q && q.trim());
@@ -174,12 +331,25 @@ export async function findPhoto(query, fallback = null) {
         try {
           const file = await download(pick.url);
           markUsed(pick.provider, pick.id);
-          return { file, meta: pick.meta };
+          return { file, meta: pick.meta, credit: pick.credit || null, creditUrl: pick.creditUrl || null, alt: pick.alt || null };
         } catch { /* volgende proberen */ }
       }
     }
   }
   return null;
+}
+
+/** Foto bij een artikel zetten, met naamsvermelding en (als die er is) een omschrijving van de nieuwe foto. */
+export function setPhoto(id, photo) {
+  db.prepare(`UPDATE articles SET image = ?, image_meta = ?, image_credit = ?, image_credit_url = ?, image_alt = COALESCE(?, image_alt),
+    image_v = ? WHERE id = ?`).run(photo.file, photo.meta || null, photo.credit || null, photo.creditUrl || null, photo.alt || null, photo.v ?? 0, id);
+}
+
+/** Nederlandse foto zoeken die past bij het artikel en de plek. */
+export function photoFor(a, primaryPlaceId = null) {
+  let tags = a.tags;
+  if (typeof tags === "string") { try { tags = JSON.parse(tags); } catch { tags = []; } }
+  return findPhoto({ query: a.image_query || "", place: primaryPlaceId ? byId.get(primaryPlaceId)?.name : null, category: a.category, title: a.title, tags });
 }
 
 /** Zelfgemaakte cover in de kleur van de rubriek, als er geen foto is. */
