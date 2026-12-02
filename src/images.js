@@ -10,14 +10,37 @@ import crypto from "node:crypto";
 import { config } from "./config.js";
 import { db } from "./db.js";
 import { cat } from "./categories.js";
-import { esc } from "./util.js";
+import sharp from "sharp";
+import { esc, sleep } from "./util.js";
 
 const UA = { "user-agent": config.userAgent };
 
-const recentlyUsed = (provider, id) =>
-  !!db.prepare("SELECT 1 FROM used_photos WHERE provider = ? AND photo_id = ? AND used_at > datetime('now','-60 days')").get(provider, String(id));
+// Wanneer is een foto voor het laatst gebruikt? (null = nooit). Liever een foto die lang niet gebruikt is.
+const lastUsed = (provider, id) =>
+  db.prepare("SELECT used_at FROM used_photos WHERE provider = ? AND photo_id = ?").get(provider, String(id))?.used_at || null;
 const markUsed = (provider, id) =>
   db.prepare("INSERT INTO used_photos(provider, photo_id, used_at) VALUES(?,?,datetime('now')) ON CONFLICT DO UPDATE SET used_at = excluded.used_at").run(provider, String(id));
+
+// Zoekresultaten 14 dagen onthouden: dezelfde zoekterm komt vaak terug ("police car night"),
+// en zo belasten we de gratis fotodiensten niet onnodig.
+db.exec("CREATE TABLE IF NOT EXISTS photo_cache (provider TEXT, query TEXT, results TEXT, fetched_at TEXT, PRIMARY KEY (provider, query))");
+async function cached(provider, query, fn) {
+  const row = db.prepare("SELECT results FROM photo_cache WHERE provider = ? AND query = ? AND fetched_at > datetime('now','-14 days')").get(provider, query);
+  if (row) return JSON.parse(row.results);
+  const results = await fn(query);
+  db.prepare("INSERT INTO photo_cache(provider, query, results, fetched_at) VALUES(?,?,?,datetime('now')) ON CONFLICT DO UPDATE SET results = excluded.results, fetched_at = excluded.fetched_at")
+    .run(provider, query, JSON.stringify(results));
+  return results;
+}
+
+// Even pauzeren bij een dienst die "te veel verzoeken" (429) terugstuurt
+const pausedUntil = new Map();
+async function politeFetch(provider, url, opts = {}) {
+  if ((pausedUntil.get(provider) || 0) > Date.now()) return null;
+  const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(15000) });
+  if (res.status === 429) { pausedUntil.set(provider, Date.now() + 15 * 60_000); return null; }
+  return res.ok ? res : null;
+}
 
 // Geen herkenbare personen: een willekeurig gezicht naast een nieuwsbericht kan iemand ten onrechte ergens bij betrekken.
 const PEOPLE = /\b(portrait|portret|selfie|face|faces|headshot|child|children|kid|kids|girl|girls|boy|boys|baby|man|men|woman|women|lady|guy|people|person|persons|human|humans|model|bride|groom|family|couple|smiling|smile|nude|naked|bikini|lingerie|visitors|students|crowd)\b/i;
@@ -44,8 +67,8 @@ function acceptable(c, query) {
 async function pexels(query) {
   if (!config.pexelsKey) return [];
   const url = `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=15&orientation=landscape`;
-  const res = await fetch(url, { headers: { Authorization: config.pexelsKey }, signal: AbortSignal.timeout(15000) });
-  if (!res.ok) return [];
+  const res = await politeFetch("pexels", url, { headers: { Authorization: config.pexelsKey } });
+  if (!res) return [];
   const json = await res.json();
   return (json.photos || []).map((p) => ({
     provider: "pexels", id: p.id, url: p.src?.landscape || p.src?.large, title: p.alt, width: p.width, height: p.height,
@@ -56,8 +79,8 @@ async function pexels(query) {
 async function pixabay(query) {
   if (!config.pixabayKey) return [];
   const url = `https://pixabay.com/api/?key=${encodeURIComponent(config.pixabayKey)}&q=${encodeURIComponent(query)}&image_type=photo&orientation=horizontal&safesearch=true&per_page=20&min_width=1200`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  if (!res.ok) return [];
+  const res = await politeFetch("pixabay", url);
+  if (!res) return [];
   const json = await res.json();
   return (json.hits || []).map((h) => ({
     provider: "pixabay", id: h.id, url: h.largeImageURL || h.webformatURL, title: h.tags, width: h.imageWidth, height: h.imageHeight,
@@ -70,8 +93,8 @@ async function pixabay(query) {
 const openverseStock = (q) => openverse(q, "&source=stocksnap");
 async function openverse(query, extra = "") {
   const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&license=cc0,pdm&category=photograph&aspect_ratio=wide&mature=false&page_size=20${extra}`;
-  const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15000) });
-  if (!res.ok) return [];
+  const res = await politeFetch("openverse", url, { headers: UA });
+  if (!res) return [];
   const json = await res.json();
   return (json.results || []).map((r) => ({
     provider: "openverse", id: r.id, url: r.url, title: r.title, tags: (r.tags || []).map((t) => t.name), width: r.width, height: r.height,
@@ -83,8 +106,8 @@ async function openverse(query, extra = "") {
 const FREE_COMMONS = /^(cc0|public domain|pd|pdm)/i;
 async function commons(query) {
   const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${encodeURIComponent(query + " filetype:bitmap")}&gsrnamespace=6&gsrlimit=40&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=1400`;
-  const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15000) });
-  if (!res.ok) return [];
+  const res = await politeFetch("commons", url, { headers: UA });
+  if (!res) return [];
   const json = await res.json();
   return Object.values(json.query?.pages || {}).flatMap((p) => {
     const ii = p.imageinfo?.[0];
@@ -103,33 +126,49 @@ async function commons(query) {
   });
 }
 
+// Foto downloaden en verkleinen naar een lichte WebP (1200 breed) plus een kleine versie (600 breed) voor kaartjes.
 async function download(url) {
-  const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(30000) });
+  const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(40000) });
   if (!res.ok) throw new Error(`download ${res.status}`);
   const type = res.headers.get("content-type") || "";
   if (!type.startsWith("image/")) throw new Error(`geen afbeelding (${type})`);
-  const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length < 15000) throw new Error("afbeelding te klein");
-  if (buf.length > 8_000_000) throw new Error("afbeelding te groot");
-  const name = `${crypto.createHash("sha1").update(buf).digest("hex").slice(0, 16)}.${ext}`;
-  fs.writeFileSync(path.join(config.mediaDir, name), buf);
-  return name;
+  if (buf.length > 25_000_000) throw new Error("afbeelding te groot");
+  const name = crypto.createHash("sha1").update(buf).digest("hex").slice(0, 16);
+  const file = `${name}.webp`;
+  if (!fs.existsSync(path.join(config.mediaDir, file))) {
+    const img = sharp(buf, { failOn: "none" }).rotate();
+    const meta = await img.metadata();
+    if ((meta.width || 0) < 600) throw new Error("afbeelding te klein");
+    await img.clone().resize({ width: 1200, withoutEnlargement: true }).webp({ quality: 78 }).toFile(path.join(config.mediaDir, file));
+    await img.clone().resize({ width: 600, withoutEnlargement: true }).webp({ quality: 72 }).toFile(path.join(config.mediaDir, `${name}-600.webp`));
+  }
+  return file;
 }
 
-/** Zoekt een passende rechtenvrije foto. Geeft {file, meta} of null. */
-export async function findPhoto(query) {
-  if (!query) return null;
-  const words = query.trim().split(/\s+/);
-  const queries = [...new Set([query, words.slice(0, 2).join(" "), words.slice(-2).join(" ")])].filter(Boolean);
-  const providers = [pexels, pixabay, openverseStock, openverse, commons];
+const PROVIDERS = { pexels, pixabay, openverseStock, openverse, commons };
+
+/**
+ * Zoekt een passende rechtenvrije foto. Geeft {file, meta} of null.
+ * @param {string} query  Engelse zoekterm van de AI
+ * @param {string} [fallback]  algemene zoekterm (bijv. van de rubriek) als de eerste niets oplevert
+ */
+export async function findPhoto(query, fallback = null) {
+  if (!query && !fallback) return null;
+  const words = String(query || "").trim().split(/\s+/);
+  const queries = [...new Set([query, words.slice(0, 2).join(" "), words.slice(-2).join(" "), fallback])].filter((q) => q && q.trim());
   for (const q of queries) {
-    for (const provider of providers) {
+    for (const [name, provider] of Object.entries(PROVIDERS)) {
       let cands = [];
-      try { cands = await provider(q); } catch { cands = []; }
-      cands = cands.filter((c) => c.url && acceptable(c, q) && !recentlyUsed(c.provider, c.id));
+      try { cands = await cached(name, q, provider); } catch { cands = []; }
+      // Nooit gebruikte foto's eerst, daarna de foto die het langst niet gebruikt is
+      cands = cands.filter((c) => c.url && acceptable(c, q))
+        .map((c) => ({ ...c, last: lastUsed(c.provider, c.id) }))
+        .sort((x, y) => (x.last || "") < (y.last || "") ? -1 : (x.last || "") > (y.last || "") ? 1 : 0);
       // Niet altijd de eerste, zodat de site er niet steeds hetzelfde uitziet
-      const top = cands.slice(0, 5);
+      const fresh = cands.filter((c) => !c.last);
+      const top = (fresh.length ? fresh : cands).slice(0, 5);
       while (top.length) {
         const pick = top.splice(Math.floor(Math.random() * top.length), 1)[0];
         try {

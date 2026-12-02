@@ -11,6 +11,7 @@ import { rewrite } from "./writer.js";
 import { locate, saveArticle } from "./pipeline.js";
 import { findPhoto } from "./images.js";
 import { stripHtml, sleep } from "./util.js";
+import { cat } from "./categories.js";
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const UA = { "user-agent": config.userAgent };
@@ -140,7 +141,7 @@ export async function processArchive({ model = "claude-haiku-5-5", budget = 45, 
         badRequests = 0;
         const a = res.article;
         const places = await locate(item, a).catch(() => ({ ids: [], primary: null }));
-        const image = photos ? await findPhoto(a.image_query).catch(() => null) : null;
+        const image = photos ? await findPhoto(a.image_query, cat(a.category).photo).catch(() => null) : null;
         const id = saveArticle(a, { itemId: item.id, image, places, archive: true, newsDate: item.published_at });
         db.prepare("UPDATE source_items SET status = 'done', note = ? WHERE id = ?").run(`archief ${id}`, item.id);
         made++;

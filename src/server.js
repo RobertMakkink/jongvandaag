@@ -51,7 +51,9 @@ app.get("/nieuws/:slug", (req, res, next) => {
   send(res, V.article(a));
 });
 
+const CAT_ALIASES = { nederland: "binnenland", buitenland: "internationaal", school: "onderwijs", ov: "verkeer", gezondheid: "zorg" };
 app.get("/rubriek/:key", (req, res, next) => {
+  if (CAT_ALIASES[req.params.key]) return res.redirect(301, `/rubriek/${CAT_ALIASES[req.params.key]}`);
   if (!CATEGORIES[req.params.key]) return next();
   send(res, V.category(req.params.key, pageNum(req)));
 });
@@ -112,6 +114,11 @@ function rss(title, link, items) {
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>${esc(title)}</title><link>${link}</link><description>${esc(config.tagline)}</description><language>nl-nl</language>${it}</channel></rss>`;
 }
 app.get("/feed.xml", (req, res) => res.set("Cache-Control", "public, max-age=300").type("application/rss+xml").send(rss(config.siteName, config.siteUrl, DB.latest({ limit: 50 }))));
+app.get("/rubriek/:key/feed.xml", (req, res, next) => {
+  const c = CATEGORIES[req.params.key];
+  if (!c) return next();
+  res.set("Cache-Control", "public, max-age=300").type("application/rss+xml").send(rss(`${config.siteName}: ${c.long}`, `${config.siteUrl}/rubriek/${req.params.key}`, DB.latest({ limit: 50, category: req.params.key })));
+});
 app.get("/:slug/feed.xml", (req, res, next) => {
   const p = P.bySlug.get(req.params.slug);
   if (!p) return next();
@@ -223,6 +230,40 @@ app.post("/redactie/artikel/:id", async (req, res, next) => {
   if (b.action === "save") return res.redirect(303, `/redactie/artikel/${a.id}?ok=1`);
   const back = req.get("referer") && /\/redactie(\?|$)/.test(req.get("referer")) ? req.get("referer") : "/redactie";
   res.redirect(303, back);
+});
+
+// Snel keuren: eerst vers nieuws, daarna archief. "Later" zet een artikel achteraan voor deze ronde.
+function nextForReview(skipIds = []) {
+  const ex = skipIds.length ? `AND id NOT IN (${skipIds.map(Number).filter(Boolean).join(",") || 0})` : "";
+  return db.prepare(`SELECT * FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) ${ex} ORDER BY archive ASC, created_at DESC LIMIT 1`).get();
+}
+const parseSkip = (s) => String(s || "").split(",").map(Number).filter(Boolean).slice(-200);
+app.get("/redactie/snel", (req, res) => {
+  const skip = parseSkip(req.query.skip);
+  const a = req.query.id ? DB.articleById(Number(req.query.id)) : null;
+  const pick = a && (a.status === "review" || (a.status === "published" && a.ai_label)) ? a : nextForReview(skip);
+  const left = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
+  const leftArchive = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 1").get().n;
+  res.type("html").send(A.quick(pick, { left, leftArchive, skip: skip.join(",") }));
+});
+app.post("/redactie/snel/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const a = DB.articleById(id);
+  const skip = parseSkip(req.body?.skip);
+  const now = new Date().toISOString();
+  const todo = a && (a.status === "review" || (a.status === "published" && a.ai_label));
+  if (todo) {
+    if (req.body.action === "approve") {
+      const wasOnline = a.status === "published";
+      db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, ?), reviewed_by = ?, updated_at = ? WHERE id = ?").run(now, req.editor, now, id);
+      if (!wasOnline) onPublished(DB.articleById(id), DB.placesOf(id).map((r) => P.byId.get(r.place_id)?.slug).filter(Boolean));
+    } else if (req.body.action === "reject") {
+      db.prepare("UPDATE articles SET status = 'rejected', reviewed_by = ?, updated_at = ? WHERE id = ?").run(req.editor, now, id);
+    } else if (req.body.action === "later") {
+      skip.push(id);
+    }
+  }
+  res.redirect(303, `/redactie/snel${skip.length ? `?skip=${skip.join(",")}` : ""}`);
 });
 
 app.get("/redactie/tips", (req, res) => res.type("html").send(A.tips()));

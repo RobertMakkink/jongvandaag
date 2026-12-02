@@ -17,7 +17,7 @@ export function home(page = 1) {
   if (page > 1) {
     const items = DB.latest({ limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE });
     return layout({
-      title: `Nieuws, pagina ${page}`, canonical: `/?pagina=${page}`,
+      title: `Nieuws, pagina ${page}`, canonical: `/?pagina=${page}`, active: "home",
       body: html`<div class="wrap">${sectionHead("Al het nieuws")}<div class="rows">${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>${pager("/", page, items.length > PER_PAGE)}</div>`,
     });
   }
@@ -83,7 +83,7 @@ ${more.length ? html`<section class="wrap">
 </section>` : ""}
 `;
   return layout({
-    canonical: "/", body,
+    canonical: "/", body, active: "home",
     jsonld: { "@context": "https://schema.org", "@type": "WebSite", name: config.siteName, url: config.siteUrl, potentialAction: { "@type": "SearchAction", target: `${config.siteUrl}/zoeken?q={q}`, "query-input": "required name=q" } },
   });
 }
@@ -153,7 +153,7 @@ export function article(a, { preview = false } = {}) {
 ${related.length ? html`<section class="wrap">${sectionHead(`Meer ${c.long.toLowerCase()}`, { href: `/rubriek/${a.category}`, color: c.color })}<div class="grid grid-4">${related.map((x) => card(x))}</div></section>` : ""}
 `;
   return layout({
-    title: a.title, description: a.dek, canonical: `/nieuws/${a.slug}`, type: "article", body, image: imgSrc(a).endsWith(".svg") ? null : imgSrc(a),
+    title: a.title, description: a.dek, canonical: `/nieuws/${a.slug}`, type: "article", body, active: a.category, image: imgSrc(a).endsWith(".svg") ? null : imgSrc(a),
     noindex: preview || a.status !== "published",
     head: `<meta property="article:published_time" content="${a.published_at || a.created_at}"><meta property="article:section" content="${c.long}">`,
     jsonld: {
@@ -244,13 +244,14 @@ export function category(key, page = 1) {
   const body = html`
 <section class="cat-hero" style="--c:${c.color}"><div class="wrap">
   <p class="cat-emoji" aria-hidden="true">${c.emoji}</p><h1 class="big-h">${c.long}</h1>
+  ${c.hint ? html`<p class="cat-hint">${c.hint.charAt(0).toUpperCase() + c.hint.slice(1)}.</p>` : ""}
 </div></section>
 <div class="wrap">
   ${items.length ? html`${page === 1 && items.length > 4 ? html`<div class="grid grid-2 cat-top">${items.slice(0, 2).map((a) => card(a, "big"))}</div>` : ""}
   <div class="rows">${items.slice(page === 1 && items.length > 4 ? 2 : 0, PER_PAGE).map((a) => card(a, "row"))}</div>
   ${pager(`/rubriek/${key}`, page, items.length > PER_PAGE)}` : html`<div class="empty"><p class="empty-emoji">${c.emoji}</p><h2>Nog niks in ${c.long}</h2><p>Kom snel terug.</p></div>`}
 </div>`;
-  return layout({ title: `${c.long}: het laatste nieuws`, description: `Het laatste nieuws over ${c.long.toLowerCase()}, kort en duidelijk.`, canonical: `/rubriek/${key}${page > 1 ? `?pagina=${page}` : ""}`, body, noindex: !items.length });
+  return layout({ title: `${c.long}: het laatste nieuws`, description: `Het laatste nieuws over ${c.long.toLowerCase()}, kort en duidelijk.`, canonical: `/rubriek/${key}${page > 1 ? `?pagina=${page}` : ""}`, body, noindex: !items.length, active: key, feed: `/rubriek/${key}/feed.xml` });
 }
 
 // ---------- Zoeken ----------
@@ -286,7 +287,7 @@ export function directory() {
       <ul>${P.gemeentenOf(prov.id).map((g) => html`<li><a href="/${g.slug}"${counts.get(g.id) ? raw(' class="has-news"') : ""}>${g.name}</a></li>`)}</ul>
     </section>`)}</div>
   </div>`;
-  return layout({ title: "Alle provincies en gemeenten", description: "Kies je provincie, gemeente of woonplaats en lees het nieuws uit je eigen buurt.", canonical: "/plaatsen", body });
+  return layout({ title: "Alle provincies en gemeenten", description: "Kies je provincie, gemeente of woonplaats en lees het nieuws uit je eigen buurt.", canonical: "/plaatsen", body, active: "plaatsen" });
 }
 
 // ---------- Tip ----------
@@ -342,7 +343,7 @@ export function archive(page = 1) {
     <p class="lead-p">Nieuws van eerder dit jaar, per plaats terug te vinden. Bij elk bericht staat de datum waarop het gebeurde.</p>
     ${items.length ? html`<div class="rows">${items.slice(0, PER_PAGE).map((a) => card(a, "row"))}</div>${pager("/archief", page, items.length > PER_PAGE)}` : html`<div class="empty"><p class="empty-emoji">🗂️</p><h2>Het archief wordt nog gevuld</h2></div>`}
   </div>`;
-  return layout({ title: page > 1 ? `Archief, pagina ${page}` : "Archief 2026", canonical: page > 1 ? `/archief?pagina=${page}` : "/archief", body });
+  return layout({ title: page > 1 ? `Archief, pagina ${page}` : "Archief 2026", canonical: page > 1 ? `/archief?pagina=${page}` : "/archief", body, active: "archief" });
 }
 
 export function colofon() {

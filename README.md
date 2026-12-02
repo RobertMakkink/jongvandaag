@@ -243,6 +243,34 @@ npm run worker
 
 De demo-artikelen haal je weg via **Redactie → Status → Demo-artikelen verwijderen**.
 
+## Snel keuren (redactie)
+
+Open **`/redactie/snel`**, of tik op de melding op je telefoon. Je ziet steeds één artikel helemaal, met onderaan grote knoppen:
+
+- **✓ Online:** het artikel gaat online, of de AI-melding verdwijnt als het al online stond.
+- **✗ Weg:** afwijzen of offline halen.
+- **Later:** dit artikel even overslaan.
+- **Bewerk:** het artikel aanpassen.
+
+Je krijgt eerst het verse nieuws te zien en daarna het archief.
+
+Met `PUBLISH_MODE=auto` gaat elk artikel meteen online, met een AI-melding. Zodra jij het goedkeurt, verdwijnt die melding. Zo ben je als eerste online en keur je daarna in je eigen tempo goed.
+
+## RSS-feeds
+
+| Feed | Adres |
+|---|---|
+| Al het nieuws | `/feed.xml` |
+| Per rubriek | bijvoorbeeld `/rubriek/112/feed.xml` of `/rubriek/internationaal/feed.xml` |
+| Per plaats | bijvoorbeeld `/almere/feed.xml` of `/flevoland/feed.xml` |
+
+## Handige scripts
+
+| Script | Wat het doet |
+|---|---|
+| `docker compose run --rm web npm run -s fotos` | Geeft alle artikelen zonder foto alsnog een rechtenvrije foto, ook artikelen die al online staan |
+| `docker compose run --rm web npm run -s herindelen` | Verplaatst artikelen over het buitenland naar de rubriek Internationaal (met Haiku, kost minder dan $1) |
+
 ## Als eerste zijn
 
 Zo komt nieuws zo snel mogelijk op de site:

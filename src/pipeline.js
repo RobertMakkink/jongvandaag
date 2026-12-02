@@ -7,6 +7,7 @@ import { findPhoto } from "./images.js";
 import { resolveName, reverseGeocode, findInText, expand, bySlug, byId } from "./places.js";
 import { slugify, nlDay } from "./util.js";
 import { notifyEditor, onPublished } from "./notify.js";
+import { cat } from "./categories.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -102,8 +103,8 @@ function uniqueSlug(title) {
 }
 
 export function saveArticle(a, { itemId = null, image = null, places = { ids: [], primary: null }, demo = false, archive = false, newsDate = null } = {}) {
-  // Archief: direct online, met AI-melding (niet nagelezen) en de datum van het nieuws apart bewaard
-  const auto = config.publishMode === "auto" || archive;
+  // Zonder goedkeuring online = met AI-melding (auto). In de redactiestand wacht alles, ook het archief.
+  const auto = config.publishMode === "auto";
   const now = new Date().toISOString();
   const id = tx(() => {
     const r = db.prepare(`INSERT INTO articles (slug, source_item_id, title, dek, body, category, emoji, tags, is_national, image, image_alt, image_meta, image_query, status, ai_label, demo, published_at, updated_at)
@@ -147,7 +148,7 @@ async function processOne(item) {
   const a = res.article;
   const places = await locate(item, a);
   let image = null;
-  try { image = await findPhoto(a.image_query); } catch { image = null; }
+  try { image = await findPhoto(a.image_query, cat(a.category).photo); } catch { image = null; }
   const id = saveArticle(a, { itemId: item.id, image, places });
   db.prepare("UPDATE source_items SET status = 'done', note = ? WHERE id = ?").run(`artikel ${id}`, item.id);
   const saved = db.prepare("SELECT * FROM articles WHERE id = ?").get(id);

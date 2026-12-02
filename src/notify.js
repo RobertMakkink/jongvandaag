@@ -16,9 +16,9 @@ export async function notifyEditor(article, { breaking = false } = {}) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         topic,
-        title: `${breaking ? "🔴 Vers: " : ""}${review ? "Klaar om te keuren" : "Nu online"}`,
+        title: `${breaking ? "🔴 Vers: " : ""}${review ? "Klaar om te keuren" : "Online, nog keuren"}`,
         message: `${article.emoji ? article.emoji + " " : ""}${article.title}\n${article.dek}`,
-        click: review ? `${config.siteUrl}/redactie/artikel/${article.id}` : `${config.siteUrl}/nieuws/${article.slug}`,
+        click: `${config.siteUrl}/redactie/snel?id=${article.id}`,
         priority: breaking ? 4 : 3,
         tags: ["newspaper"],
       }),

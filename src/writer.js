@@ -28,7 +28,7 @@ export const ArticleSchema = z.object({
   tags: z.array(z.string()).describe("3-6 korte trefwoorden"),
 });
 
-const catList = Object.entries(CATEGORIES).map(([k, v]) => `- ${k}: ${v.long}`).join("\n");
+const catList = Object.entries(CATEGORIES).map(([k, v]) => `- ${k}: ${v.long}${v.hint ? ` (${v.hint})` : ""}`).join("\n");
 
 // Vaste systeemprompt (verandert niet per bericht, zodat hij in de cache kan).
 const SYSTEM = `Je bent eindredacteur bij ${config.siteName}, een Nederlandse nieuwssite door en voor jongeren (ongeveer 15 tot 25 jaar). Je krijgt een bronbericht en schrijft daar een volledig nieuw artikel van.

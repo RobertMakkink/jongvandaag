@@ -40,7 +40,10 @@ export function time(a) {
 export function card(a, variant = "card", { eager = false } = {}) {
   const c = cat(a.category);
   const p = primaryPlace(a);
-  const img = html`<img src="${imgSrc(a)}" alt="${a.image_alt || ""}" loading="${eager ? "eager" : "lazy"}" decoding="async" width="1200" height="675">`;
+  const small = /^[0-9a-f]{16}\.webp$/.test(a.image || "") ? `/media/${a.image.replace(".webp", "-600.webp")}` : null;
+  const img = small
+    ? html`<img src="${imgSrc(a)}" srcset="${small} 600w, ${imgSrc(a)} 1200w" sizes="${variant === "lead" ? "(max-width: 900px) 100vw, 800px" : "(max-width: 640px) 100vw, 400px"}" alt="${a.image_alt || ""}" loading="${eager ? "eager" : "lazy"}" decoding="async" width="1200" height="675">`
+    : html`<img src="${imgSrc(a)}" alt="${a.image_alt || ""}" loading="${eager ? "eager" : "lazy"}" decoding="async" width="1200" height="675">`;
   if (variant === "mini") {
     return html`<li class="mini" style="--c:${c.color}">
       <a href="/nieuws/${a.slug}"><span class="mini-emoji" aria-hidden="true">${a.emoji || c.emoji}</span><span class="mini-title">${a.title}</span></a>

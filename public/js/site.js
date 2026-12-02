@@ -18,11 +18,16 @@
 
   // Zoekpaneel
   const panel = $("[data-searchpanel]");
-  const opener = $("[data-open-search]");
-  if (panel && opener) opener.addEventListener("click", () => {
+  $$("[data-open-search]").forEach((opener) => opener.addEventListener("click", () => {
+    if (!panel) return;
     panel.hidden = !panel.hidden;
-    if (!panel.hidden) $("input", panel).focus();
-  });
+    if (!panel.hidden) { window.scrollTo({ top: 0 }); $("input", panel).focus(); }
+  }));
+
+  // Rubriekenbalk: de actieve rubriek in beeld schuiven
+  const bar = $("[data-catbar] .catbar-track");
+  const on = bar && $(".cat-chip.on", bar);
+  if (on) bar.scrollLeft = on.offsetLeft - bar.clientWidth / 2 + on.clientWidth / 2;
 
   // Plaatsen-suggesties
   let index = null;
@@ -67,11 +72,19 @@
     if (mine) btn.textContent = "✓ Dit is jouw plek";
     btn.addEventListener("click", () => {
       store.set("jv-place", btn.dataset.setPlace);
+      store.set("jv-place-name", btn.dataset.placeName || "");
       btn.textContent = "✓ Dit is jouw plek";
     });
   });
   const my = $("[data-myplace]");
   const slug = store.get("jv-place");
+  // "Mijn plek" in de menubalk onderin
+  const myLink = $("[data-myplace-link]");
+  if (myLink && slug) {
+    myLink.href = "/" + slug;
+    const name = store.get("jv-place-name");
+    if (name) $("[data-myplace-label]", myLink).textContent = name;
+  }
   if (my && slug) {
     fetch(`/api/plek/${encodeURIComponent(slug)}.json`).then((r) => r.ok ? r.json() : null).then((d) => {
       if (!d) return;

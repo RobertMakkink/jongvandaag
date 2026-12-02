@@ -10,7 +10,7 @@ import { imgSrc } from "./components.js";
 import { quota } from "../pipeline.js";
 
 function shell(title, body, active = "", { refresh = 0 } = {}) {
-  const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE status = 'review'").get().n;
+  const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
   const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${n ? `(${n}) ` : ""}${title} | Redactie ${config.siteName}</title><meta name="robots" content="noindex,nofollow">
@@ -20,7 +20,8 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
 <header class="adm-top">
   <a class="logo" href="/redactie"><span class="logo-jong">jong</span><span class="logo-vandaag">vandaag</span><span class="logo-dot"></span><span class="adm-badge">redactie</span></a>
   <nav class="adm-nav">
-    <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren${n ? html` <b>${n}</b>` : ""}</a>
+    <a href="/redactie/snel" class="${active === "snel" ? "on" : ""}">⚡ Snel keuren${n ? html` <b>${n}</b>` : ""}</a>
+    <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren</a>
     <a href="/redactie?status=published" class="${active === "published" ? "on" : ""}">Online</a>
     <a href="/redactie?status=rejected" class="${active === "rejected" ? "on" : ""}">Afgewezen</a>
     <a href="/redactie?status=archief" class="${active === "archief" ? "on" : ""}">Archief</a>
@@ -36,6 +37,37 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
 
 const sourceOf = (a) => (a.source_item_id ? db.prepare("SELECT * FROM source_items WHERE id = ?").get(a.source_item_id) : null);
 
+/** Snel keuren: één artikel per scherm, grote knoppen, daarna meteen het volgende. */
+export function quick(a, { left = 0, leftArchive = 0, skip = "" } = {}) {
+  if (!a) {
+    return shell("Snel keuren", html`<div class="quick-done"><p class="empty-emoji">🎉</p><h1>Alles is gekeurd</h1>
+      <p class="adm-help">Nieuwe artikelen verschijnen hier vanzelf. Je krijgt een melding op je telefoon zodra er iets klaarstaat.</p>
+      <p><a class="btn btn-ghost" href="/redactie/snel">Opnieuw kijken</a></p></div>`, "snel", { refresh: 60 });
+  }
+  const c = cat(a.category);
+  const src = sourceOf(a);
+  const pl = placesOf(a.id).map((r) => byId.get(r.place_id)).filter(Boolean).filter((p) => p.type !== "provincie");
+  const body = html`
+  <article class="quick" style="--c:${c.color}">
+    <p class="quick-count">${left} te keuren${leftArchive ? ` (+ ${leftArchive} archief)` : ""}${a.archive && a.news_date ? html` · <b>archief, nieuws van ${nlDate(a.news_date).split(",")[0]}</b>` : ""}</p>
+    ${a.status === "published" ? html`<p class="quick-live">● Staat al online met AI-melding. Keur je goed, dan verdwijnt de melding. Weg = offline halen.</p>` : ""}
+    <img class="quick-img" src="${imgSrc(a)}" alt="">
+    <div class="quick-meta"><span class="sticker" style="--c:${c.color}">${c.label}</span>${pl.length ? html`<span class="muted">📍 ${pl.map((p) => p.name).join(", ")}</span>` : a.is_national ? html`<span class="muted">landelijk</span>` : ""}</div>
+    <h1>${a.emoji} ${a.title}</h1>
+    <p class="article-dek">${a.dek}</p>
+    <div class="prose">${raw(renderMarkdown(a.body))}</div>
+    ${src ? html`<details class="quick-src"><summary>Bron bekijken (alleen voor de redactie)</summary><p><a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title}</a></p><pre class="adm-pre">${src.text}</pre></details>` : ""}
+  </article>
+  <form method="post" action="/redactie/snel/${a.id}" class="quick-bar">
+    <input type="hidden" name="skip" value="${skip}">
+    <button class="btn btn-danger" name="action" value="reject" aria-label="Afwijzen">✗ Weg</button>
+    <a class="btn btn-ghost" href="/redactie/artikel/${a.id}">✎ Bewerk</a>
+    <button class="btn btn-ghost" name="action" value="later">Later</button>
+    <button class="btn quick-ok" name="action" value="approve">✓ Online</button>
+  </form>`;
+  return shell("Snel keuren", body, "snel");
+}
+
 export function list(status = "review", page = 1) {
   const per = 30;
   const isArch = status === "archief";
@@ -46,6 +78,7 @@ export function list(status = "review", page = 1) {
   const body = html`
   <h1>${titles[status] || status}</h1>
   ${isArch ? html`<p class="adm-help">Archiefartikelen staan online met een AI-melding. Lees je er een na en klik je op <strong>Goedkeuren</strong>, dan verdwijnt de melding bij dat artikel.</p>` : ""}
+  ${status === "review" && items.length ? html`<p><a class="btn btn-big" href="/redactie/snel">⚡ Snel keuren: één voor één, met grote knoppen</a></p>` : ""}
   ${status === "review" ? html`<p class="adm-help">Deze lijst ververst zichzelf elke minuut. Lees elk artikel na en check de feiten met de bron (alleen jij ziet de bron). Goedgekeurd = direct online, zonder AI-label, onder verantwoordelijkheid van de redactie.</p>` : ""}
   ${items.length ? "" : html`<p class="adm-empty">Niks hier. ${status === "review" ? "Nieuwe artikelen verschijnen hier automatisch." : ""}</p>`}
   <div class="adm-list">${items.slice(0, per).map((a) => {

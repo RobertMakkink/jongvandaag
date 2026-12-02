@@ -7,7 +7,7 @@ import { latest } from "../db.js";
 
 const ASSET_V = Date.now().toString(36); // cache-buster per herstart
 
-export function layout({ title, description = config.tagline, canonical = "/", body, image = null, type = "website", noindex = false, jsonld = null, feed = null, head = "" }) {
+export function layout({ title, description = config.tagline, canonical = "/", body, image = null, type = "website", noindex = false, jsonld = null, feed = null, head = "", active = null }) {
   const fullTitle = title ? `${title} | ${config.siteName}` : `${config.siteName}: ${config.tagline}`;
   const url = config.siteUrl + canonical;
   const ogImage = image ? (image.startsWith("http") ? image : config.siteUrl + image) : `${config.siteUrl}/static/img/og.png`;
@@ -51,17 +51,13 @@ ${ticker.length ? html`<div class="ticker" role="region" aria-label="Net binnen"
 <header class="top">
   <div class="top-inner">
     <a class="logo" href="/" aria-label="${config.siteName}, naar de voorpagina">${logoMark()}</a>
-    <nav class="nav" aria-label="Rubrieken">
-      <a href="/">Voorpagina</a>
-      ${Object.entries(CATEGORIES).slice(0, 8).map(([k, c]) => html`<a href="/rubriek/${k}" style="--c:${c.color}">${c.label}</a>`)}
-      <a href="/plaatsen">Alle plaatsen</a>
-    </nav>
     <div class="top-actions">
       <button class="icon-btn" type="button" data-open-search aria-label="Zoeken">${icon("search")}</button>
       <button class="icon-btn" type="button" data-theme-toggle aria-label="Licht of donker">${icon("moon")}</button>
       <a class="btn btn-tip" href="/tip">Tip ons</a>
     </div>
   </div>
+  ${catbar(active)}
   <div class="searchpanel" hidden data-searchpanel>
     <form action="/zoeken" method="get" role="search" class="searchform">
       <label class="visually-hidden" for="q">Zoek nieuws of een plaats</label>
@@ -104,9 +100,37 @@ ${body}
   </div>
   <p class="foot-small">© ${new Date().getFullYear()} ${config.siteName}</p>
 </footer>
+${bottomNav(active)}
 <script src="/static/js/site.js?v=${ASSET_V}" defer></script>
 </body>
 </html>`;
+}
+
+/** Rubriekenbalk: op elke pagina, op mobiel te swipen. De huidige rubriek licht op. */
+function catbar(active) {
+  const chip = (key, href, emoji, label, color = null) => {
+    const on = active === key;
+    return html`<a class="cat-chip${on ? " on" : ""}" href="${href}"${on ? raw(' aria-current="page"') : ""}${color ? raw(` style="--c:${color}"`) : ""}><span class="cat-emoji" aria-hidden="true">${emoji}</span>${label}</a>`;
+  };
+  return html`<nav class="catbar" aria-label="Rubrieken" data-catbar>
+    <div class="catbar-track">
+      ${chip("home", "/", "🔥", "Alles")}
+      ${Object.entries(CATEGORIES).map(([k, c]) => chip(k, `/rubriek/${k}`, c.emoji, c.label, c.color))}
+      ${chip("plaatsen", "/plaatsen", "📍", "Plaatsen")}
+      ${chip("archief", "/archief", "🗂️", "Archief")}
+    </div>
+  </nav>`;
+}
+
+/** Menubalk onderin op mobiel, zoals in een app. */
+function bottomNav(active) {
+  return html`<nav class="bottomnav" aria-label="Snel naar">
+    <a href="/"${active === "home" ? raw(' class="on" aria-current="page"') : ""}><span aria-hidden="true">🏠</span>Home</a>
+    <a href="/plaatsen" data-myplace-link${active === "plaatsen" ? raw(' class="on"') : ""}><span aria-hidden="true">📍</span><b data-myplace-label>Mijn plek</b></a>
+    <button type="button" data-open-search><span aria-hidden="true">🔍</span>Zoeken</button>
+    <a href="/archief"${active === "archief" ? raw(' class="on"') : ""}><span aria-hidden="true">🗂️</span>Archief</a>
+    <a href="/tip"><span aria-hidden="true">💡</span>Tip</a>
+  </nav>`;
 }
 
 export function logoMark() {

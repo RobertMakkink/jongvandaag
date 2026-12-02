@@ -7,7 +7,7 @@
 //   --tot JJJJ-MM-DD      einddatum (standaard: twee dagen geleden; daarna doet de nieuwsmachine het)
 //   --budget 45           maximaal uit te geven bedrag (in dollars, ongeveer euro's), standaard 45
 //   --model claude-haiku-5-5   AI-model voor het archief (standaard Haiku: goedkoop)
-//   --fotos               ook rechtenvrije foto's zoeken (langzamer; anders gekleurde covers)
+//   --zonder-fotos        geen foto's zoeken (sneller; dan gekleurde covers)
 //   --bronnen politie,om  alleen deze bronnen
 //   --alleen-ophalen      alleen berichten ophalen, nog niet schrijven
 //   --alleen-schrijven    alleen de al opgehaalde berichten schrijven
@@ -29,6 +29,6 @@ const budget = Number(opt("budget", "45"));
 const model = opt("model", "claude-haiku-5-5");
 const sources = opt("bronnen") ? opt("bronnen").split(",").map((s) => s.trim()) : null;
 
-console.log(`Archief ${from} t/m ${to}, model ${model}, budget ${budget}${flag("fotos") ? ", met foto's" : ""}`);
+console.log(`Archief ${from} t/m ${to}, model ${model}, budget ${budget}${flag("zonder-fotos") ? ", zonder foto's" : ", met foto's"}`);
 if (!flag("alleen-schrijven")) await ingestArchive({ from, to, sources });
-if (!flag("alleen-ophalen")) await processArchive({ model, budget, photos: flag("fotos") });
+if (!flag("alleen-ophalen")) await processArchive({ model, budget, photos: !flag("zonder-fotos") });
