@@ -109,6 +109,8 @@ export async function ingestArchive({ from, to, sources = null }) {
 // ---------- Schrijven ----------
 export async function processArchive({ model = "claude-haiku-5-5", budget = 45, concurrency = 4, photos = false, effort = "medium" } = {}) {
   if (!config.anthropicKey) throw new Error("ANTHROPIC_API_KEY ontbreekt");
+  // Berichten die bij een eerdere (afgebroken) ronde half bezig waren, gaan terug in de rij
+  db.prepare("UPDATE source_items SET status = 'archive' WHERE status = 'archive-busy'").run();
   let spent = Number(getSetting("archive_spent_usd", "0"));
   let made = 0, skipped = 0, badRequests = 0, stop = null;
   const left = () => db.prepare("SELECT COUNT(*) n FROM source_items WHERE status = 'archive'").get().n;
