@@ -275,3 +275,59 @@ export function newArticlePage({ msg = "", title = "" } = {}) {
   </form>`;
   return shell("Nieuw artikel", body, "nieuw");
 }
+
+// ---------- Gebruikers ----------
+export function usersPage({ users, me, msg, suggestion }) {
+  const body = html`
+  <h1>👥 Redactieleden</h1>
+  ${msg ? html`<p class="notice">${msg}</p>` : ""}
+  <section class="adm-card">
+    <h2>Nieuw account</h2>
+    <form method="post" action="/redactie/gebruikers/nieuw" class="form">
+      <div class="form-2">
+        <label>Naam <small>(zichtbaar voor de redactie)</small><input name="name" required maxlength="60" placeholder="bv. Sanne de Vries"></label>
+        <label>Gebruikersnaam <small>(om in te loggen)</small><input name="username" required maxlength="30" pattern="[a-zA-Z0-9._-]{3,30}" placeholder="bv. sanne"></label>
+      </div>
+      <div class="form-2">
+        <label>Wachtwoord <small>(min. 12 tekens; voorstel staat al ingevuld)</small><input name="password" required minlength="12" value="${suggestion}"></label>
+        <label>Rol<select name="role"><option value="redacteur">Redacteur: keuren, schrijven, onderzoeken</option><option value="beheerder">Beheerder: ook gebruikers beheren</option></select></label>
+      </div>
+      <button class="btn" type="submit">Account maken</button>
+      <p class="muted small">Inloggen gaat via ${"/redactie"} met de gebruikersnaam en het wachtwoord. Het nieuwe lid kan het wachtwoord daarna zelf wijzigen via 👤.</p>
+    </form>
+  </section>
+  <section class="adm-card">
+    <h2>Accounts</h2>
+    <p class="muted small">Het hoofdaccount uit .env (${me}) staat hier niet tussen en kan niet verwijderd worden.</p>
+    ${users.length ? html`<div class="table-wrap"><table class="adm-table">
+      <thead><tr><th>Naam</th><th>Gebruikersnaam</th><th>Rol</th><th>Laatst ingelogd</th><th></th></tr></thead>
+      <tbody>${users.map((u) => html`<tr${u.active ? "" : raw(' class="blocked"')}>
+        <td><b>${u.name}</b>${u.active ? "" : html` <small class="muted">(uitgezet)</small>`}</td><td class="mono">${u.username}</td>
+        <td><form method="post" action="/redactie/gebruikers/${u.id}"><input type="hidden" name="action" value="rol"><select name="role" onchange="this.form.submit()"><option value="redacteur"${u.role === "redacteur" ? raw(" selected") : ""}>redacteur</option><option value="beheerder"${u.role === "beheerder" ? raw(" selected") : ""}>beheerder</option></select></form></td>
+        <td>${u.last_login ? timeAgo(u.last_login) : "nog nooit"}</td>
+        <td class="sec-actions">
+          <details><summary class="btn btn-ghost btn-sm">Wachtwoord</summary><form method="post" action="/redactie/gebruikers/${u.id}" class="inline-form"><input type="hidden" name="action" value="wachtwoord"><input name="password" minlength="12" required placeholder="nieuw wachtwoord"><button class="btn btn-sm" type="submit">Zet</button></form></details>
+          <form method="post" action="/redactie/gebruikers/${u.id}"><input type="hidden" name="action" value="${u.active ? "uit" : "aan"}"><button class="btn btn-ghost btn-sm" type="submit">${u.active ? "Uitzetten" : "Aanzetten"}</button></form>
+          <form method="post" action="/redactie/gebruikers/${u.id}" data-confirm="Account ${u.username} echt verwijderen?"><input type="hidden" name="action" value="verwijder"><button class="btn btn-danger btn-sm" type="submit">Verwijder</button></form>
+        </td></tr>`)}</tbody></table></div>` : html`<p class="muted">Nog geen andere redactieleden.</p>`}
+  </section>`;
+  return shell("Redactieleden", body, "users");
+}
+
+export function accountPage({ me, name, role, root, msg }) {
+  const body = html`
+  <h1>👤 ${name}</h1>
+  ${msg ? html`<p class="notice">${msg}</p>` : ""}
+  <section class="adm-card">
+    <p>Gebruikersnaam: <b class="mono">${me}</b> · rol: <b>${role}</b></p>
+    ${root ? html`<p class="muted">Dit is het hoofdaccount. Het wachtwoord staat in .env op de server (ADMIN_PASSWORD); wijzig het daar en draai bash scripts/update.sh.</p>`
+      : html`<h2>Wachtwoord wijzigen</h2>
+    <form method="post" action="/redactie/account" class="form">
+      <label>Huidig wachtwoord<input type="password" name="current" required autocomplete="current-password"></label>
+      <div class="form-2"><label>Nieuw wachtwoord <small>(min. 12 tekens)</small><input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+      <label>Nog een keer<input type="password" name="password2" required minlength="12" autocomplete="new-password"></label></div>
+      <button class="btn" type="submit">Wijzigen</button>
+    </form>`}
+  </section>`;
+  return shell("Mijn account", body, "account");
+}

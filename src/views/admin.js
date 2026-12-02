@@ -11,6 +11,9 @@ import { ASSET_V } from "./layout.js";
 import { quota } from "../pipeline.js";
 import { similarArticles } from "../dedupe.js";
 
+// Wie bekijkt de redactie nu? (wordt per verzoek gezet door de server)
+export const viewer = { name: "", role: "" };
+
 export function shell(title, body, active = "", { refresh = 0 } = {}) {
   const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
   const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
@@ -37,6 +40,8 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
     <a href="/redactie/statistieken" class="${active === "stats" ? "on" : ""}">📊 Bezoekers</a>
     <a href="/redactie/beveiliging" class="${active === "security" ? "on" : ""}">🛡️ Beveiliging</a>
     <a href="/redactie/status" class="${active === "status" ? "on" : ""}">Status</a>
+    ${viewer.role === "beheerder" ? html`<a href="/redactie/gebruikers" class="${active === "users" ? "on" : ""}">👥 Gebruikers</a>` : ""}
+    <a href="/redactie/account" class="${active === "account" ? "on" : ""}">👤 ${viewer.name || "Account"}</a>
     <a href="/" target="_blank">Site ↗</a>
   </nav>
 </header>

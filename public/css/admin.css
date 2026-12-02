@@ -189,3 +189,5 @@ body.admin { background: var(--bg); }
 .mode-opt:has(input:checked) { border-color: var(--line); background: var(--bg-2); }
 .mode-opt input { margin-top: 4px; }
 @media (max-width: 640px) { .new-article .mode { grid-template-columns: 1fr; } }
+.inline-form { display: flex; gap: 6px; margin-top: 6px; } .inline-form input { padding: 4px 8px; border: 2px solid var(--soft-line); border-radius: 8px; }
+.sec-actions details { display: inline-block; } .sec-actions form { display: inline-block; }

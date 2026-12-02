@@ -19,6 +19,7 @@ import * as R from "./radar.js";
 import { createDraft, processItemNow, draftFromNotes } from "./pipeline.js";
 import * as P2K from "./p2000.js";
 import { onSevereIncident } from "./breaking.js";
+import * as U from "./users.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -258,6 +259,7 @@ function validFormToken(user, t) {
 }
 /** Redactiepagina versturen, met de beveiligingscode in elk formulier. */
 function sendAdmin(req, res, page) {
+  // (de pagina is al opgebouwd; viewer wordt vóór het opbouwen gezet in de auth-stap)
   const token = formToken(req.editor);
   res.type("html").send(String(page).replace(/<form([^>]*method="post"[^>]*)>/g, `<form$1><input type="hidden" name="_t" value="${token}">`));
 }
@@ -265,14 +267,15 @@ function forbidden(res) {
   res.status(403).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font:18px system-ui;padding:24px;max-width:560px"><h1>Even opnieuw</h1><p>Dit formulier is verlopen of kwam niet van de site. Ga terug, ververs de pagina (F5) en probeer het opnieuw.</p><p><a href="/redactie/snel">Naar Snel keuren</a></p>`);
 }
 
-/** Stuurt de browser het juiste redactie-wachtwoord mee? */
-function validAdminHeader(req) {
-  if (!config.adminPassword) return false;
+/** Wie is er ingelogd? (hoofdaccount uit .env of een redactielid) Geeft de gebruiker of null. */
+function loginFromHeader(req) {
+  if (!config.adminPassword) return null;
   const [type, val] = String(req.get("authorization") || "").split(" ");
-  if (type !== "Basic" || !val) return false;
+  if (type !== "Basic" || !val) return null;
   const [u, ...rest] = Buffer.from(val, "base64").toString().split(":");
-  return safeEq(u, config.adminUser) && safeEq(rest.join(":"), config.adminPassword);
+  return U.checkLogin(u, rest.join(":"));
 }
+const validAdminHeader = (req) => !!loginFromHeader(req);
 
 function auth(req, res, next) {
   if (!config.adminPassword) return res.status(503).type("html").send(A.setupNeeded());
@@ -283,7 +286,8 @@ function auth(req, res, next) {
     return setTimeout(() => res.set("WWW-Authenticate", 'Basic realm="Redactie", charset="UTF-8"').status(401).send("Inloggen vereist"), 800);
   }
   if (type === "Basic" && val) {
-    const [u] = Buffer.from(val, "base64").toString().split(":");
+    const who = loginFromHeader(req);
+    const u = who.username;
     // Formulieren alleen vanaf onze eigen site: geldige beveiligingscode, of anders dezelfde herkomst
     if (req.method === "POST" && !validFormToken(u, req.body?._t)) {
       const origin = req.get("origin") || req.get("referer") || "";
@@ -292,6 +296,10 @@ function auth(req, res, next) {
       if (!sameSite) { console.log(`redactie: formulier geweigerd (herkomst ${origin || "leeg"})`); return forbidden(res); }
     }
     req.editor = u;
+    req.editorName = who.name;
+    req.role = who.role;
+    A.viewer.name = who.name;
+    A.viewer.role = who.role;
     ST.trustIp(ST.normIp(req.ip)); // eigen netwerk van de redactie niet automatisch blokkeren
     res.set("Cache-Control", "no-store");
     return next();
@@ -299,6 +307,35 @@ function auth(req, res, next) {
   res.set("WWW-Authenticate", 'Basic realm="Redactie", charset="UTF-8"').status(401).send("Inloggen vereist");
 }
 app.use("/redactie", auth);
+
+// ---------- Redactie: gebruikers ----------
+const onlyAdmin = (req, res, next) => (req.role === "beheerder" ? next() : res.status(403).type("html").send("Alleen voor beheerders."));
+app.get("/redactie/gebruikers", onlyAdmin, (req, res) => sendAdmin(req, res, AS.usersPage({ users: U.listEditors(), me: req.editor, msg: String(req.query.msg || ""), suggestion: U.suggestPassword() })));
+app.post("/redactie/gebruikers/nieuw", onlyAdmin, (req, res) => {
+  const err = U.addEditor({ username: req.body.username, name: req.body.name, role: req.body.role, password: req.body.password, by: req.editor });
+  if (!err) console.log(`gebruikers: ${req.editor} maakt account ${req.body.username} (${req.body.role})`);
+  res.redirect(303, `/redactie/gebruikers?msg=${encodeURIComponent(err || `Account ${req.body.username} aangemaakt. Geef de gebruikersnaam en het wachtwoord persoonlijk door (niet via een groepsapp).`)}`);
+});
+app.post("/redactie/gebruikers/:id", onlyAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const row = U.listEditors().find((x) => x.id === id);
+  if (!row) return res.redirect(303, "/redactie/gebruikers");
+  let msg = "Opgeslagen.";
+  if (req.body.action === "wachtwoord") msg = U.setPassword(row.username, req.body.password) || `Nieuw wachtwoord ingesteld voor ${row.username}.`;
+  else if (req.body.action === "rol") U.updateEditor(id, { role: req.body.role });
+  else if (req.body.action === "uit") U.updateEditor(id, { active: false });
+  else if (req.body.action === "aan") U.updateEditor(id, { active: true });
+  else if (req.body.action === "verwijder") { U.removeEditor(id); msg = `Account ${row.username} verwijderd.`; }
+  console.log(`gebruikers: ${req.editor} → ${req.body.action} ${row.username}`);
+  res.redirect(303, `/redactie/gebruikers?msg=${encodeURIComponent(msg)}`);
+});
+app.get("/redactie/account", (req, res) => sendAdmin(req, res, AS.accountPage({ me: req.editor, name: req.editorName, role: req.role, root: req.editor.toLowerCase() === config.adminUser.toLowerCase(), msg: String(req.query.msg || "") })));
+app.post("/redactie/account", (req, res) => {
+  if (!U.checkLogin(req.editor, req.body.current)) return res.redirect(303, `/redactie/account?msg=${encodeURIComponent("Je huidige wachtwoord klopt niet.")}`);
+  if (req.body.password !== req.body.password2) return res.redirect(303, `/redactie/account?msg=${encodeURIComponent("De twee nieuwe wachtwoorden zijn niet hetzelfde.")}`);
+  const err = U.setPassword(req.editor, req.body.password);
+  res.redirect(303, `/redactie/account?msg=${encodeURIComponent(err || "Wachtwoord gewijzigd. Je browser vraagt zo opnieuw om in te loggen.")}`);
+});
 
 // ---------- Redactie: nieuwsradar ----------
 app.get("/redactie/radar", (req, res) => {
