@@ -238,6 +238,46 @@ function nextForReview(skipIds = []) {
   return db.prepare(`SELECT * FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) ${ex} ORDER BY archive ASC, created_at DESC LIMIT 1`).get();
 }
 const parseSkip = (s) => String(s || "").split(",").map(Number).filter(Boolean).slice(-200);
+// Lijst keuren
+function listFilter(q) {
+  const f = { soort: ["vers", "archief"].includes(q.soort) ? q.soort : "", rubriek: CATEGORIES[q.rubriek] ? q.rubriek : "", maand: /^\d{4}-\d{2}$/.test(q.maand || "") ? q.maand : "", per: [25, 50, 100].includes(Number(q.per)) ? Number(q.per) : 50 };
+  const where = ["(status = 'review' OR (status = 'published' AND ai_label = 1))"], args = [];
+  if (f.soort === "vers") where.push("archive = 0");
+  if (f.soort === "archief") where.push("archive = 1");
+  if (f.rubriek) { where.push("category = ?"); args.push(f.rubriek); }
+  if (f.maand) { where.push("substr(COALESCE(news_date, created_at), 1, 7) = ?"); args.push(f.maand); }
+  return { f, sql: where.join(" AND "), args };
+}
+app.get("/redactie/lijst", (req, res) => {
+  const { f, sql, args } = listFilter(req.query);
+  const items = db.prepare(`SELECT * FROM articles WHERE ${sql} ORDER BY archive ASC, COALESCE(news_date, created_at) DESC LIMIT ?`).all(...args, f.per);
+  const total = db.prepare(`SELECT COUNT(*) n FROM articles WHERE ${sql}`).get(...args).n;
+  const months = db.prepare(`SELECT DISTINCT substr(COALESCE(news_date, created_at), 1, 7) m FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) ORDER BY m DESC`).all().map((r) => r.m);
+  res.type("html").send(A.listReview(items, { total, f, months }));
+});
+app.post("/redactie/lijst", (req, res) => {
+  const now = new Date().toISOString();
+  let ok = 0, weg = 0;
+  DB.tx(() => {
+    for (const [k, v] of Object.entries(req.body || {})) {
+      const id = Number(/^d_(\d+)$/.exec(k)?.[1]);
+      if (!id) continue;
+      const a = DB.articleById(id);
+      if (!a || !(a.status === "review" || (a.status === "published" && a.ai_label))) continue;
+      if (v === "ok") { db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, ?), reviewed_by = ?, updated_at = ? WHERE id = ?").run(now, req.editor, now, id); ok++; }
+      else if (v === "weg") { db.prepare("UPDATE articles SET status = 'rejected', reviewed_by = ?, updated_at = ? WHERE id = ?").run(req.editor, now, id); weg++; }
+    }
+  });
+  console.log(`lijst keuren door ${req.editor}: ${ok} online, ${weg} weg`);
+  res.redirect(303, `/redactie/lijst?${new URLSearchParams(req.query).toString()}`);
+});
+app.post("/redactie/lijst/weg", (req, res) => {
+  const { sql, args } = listFilter(req.query);
+  const r = db.prepare(`UPDATE articles SET status = 'rejected', reviewed_by = ?, updated_at = ? WHERE ${sql}`).run(req.editor, new Date().toISOString(), ...args);
+  console.log(`lijst afwijzen door ${req.editor}: ${r.changes} artikelen`);
+  res.redirect(303, `/redactie/lijst?${new URLSearchParams(req.query).toString()}`);
+});
+
 app.get("/redactie/snel", (req, res) => {
   const skip = parseSkip(req.query.skip);
   const a = req.query.id ? DB.articleById(Number(req.query.id)) : null;

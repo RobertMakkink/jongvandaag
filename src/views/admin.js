@@ -21,6 +21,7 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
   <a class="logo" href="/redactie"><span class="logo-jong">jong</span><span class="logo-vandaag">vandaag</span><span class="logo-dot"></span><span class="adm-badge">redactie</span></a>
   <nav class="adm-nav">
     <a href="/redactie/snel" class="${active === "snel" ? "on" : ""}">⚡ Snel keuren${n ? html` <b>${n}</b>` : ""}</a>
+    <a href="/redactie/lijst" class="${active === "lijst" ? "on" : ""}">☰ Lijst keuren</a>
     <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren</a>
     <a href="/redactie?status=published" class="${active === "published" ? "on" : ""}">Online</a>
     <a href="/redactie?status=rejected" class="${active === "rejected" ? "on" : ""}">Afgewezen</a>
@@ -36,6 +37,49 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
 }
 
 const sourceOf = (a) => (a.source_item_id ? db.prepare("SELECT * FROM source_items WHERE id = ?").get(a.source_item_id) : null);
+
+/** Lijst keuren: 25 tot 100 artikelen per pagina; per artikel ✓ online, ✗ weg of later. */
+export function listReview(items, { total = 0, f = {}, months = [] } = {}) {
+  const sel = (name, value, label, cur) => html`<option value="${value}"${String(cur || "") === String(value) ? raw(" selected") : ""}>${label}</option>`;
+  const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+  const body = html`
+  <h1>Lijst keuren</h1>
+  <form method="get" class="lr-filter">
+    <label>Soort<select name="soort" onchange="this.form.submit()">${sel("soort", "", "Alles", f.soort)}${sel("soort", "vers", "Vers nieuws", f.soort)}${sel("soort", "archief", "Archief", f.soort)}</select></label>
+    <label>Rubriek<select name="rubriek" onchange="this.form.submit()">${sel("rubriek", "", "Alle rubrieken", f.rubriek)}${Object.entries(CATEGORIES).map(([k, c]) => sel("rubriek", k, c.long, f.rubriek))}</select></label>
+    <label>Maand<select name="maand" onchange="this.form.submit()">${sel("maand", "", "Alle maanden", f.maand)}${months.map((m) => sel("maand", m, m, f.maand))}</select></label>
+    <label>Per pagina<select name="per" onchange="this.form.submit()">${[25, 50, 100].map((n) => sel("per", n, n, f.per || 50))}</select></label>
+  </form>
+  <p class="adm-help"><strong>${total}</strong> te keuren in deze selectie. Lees per artikel de kop en intro (klik op "hele tekst" bij twijfel). Alles staat op ✓; zet wat niet klopt op ✗ en druk onderaan op de knop. Goedgekeurd gaat direct online, zonder AI-label, onder jouw verantwoordelijkheid.</p>
+  ${items.length ? html`
+  <form method="post" action="/redactie/lijst?${qs}" class="lr">
+    <div class="lr-tools"><button type="button" class="btn btn-ghost" data-all="ok">Alles ✓</button><button type="button" class="btn btn-ghost" data-all="later">Alles later</button></div>
+    ${items.map((a) => {
+      const c = cat(a.category);
+      const pl = placesOf(a.id).map((r) => byId.get(r.place_id)).filter(Boolean).filter((p) => p.type !== "provincie");
+      return html`<div class="lr-row" style="--c:${c.color}">
+        <img src="${imgSrc(a)}" alt="" loading="lazy">
+        <div class="lr-text">
+          <div class="lr-meta"><span class="sticker" style="--c:${c.color}">${c.label}</span>${a.news_date ? html`<span class="muted">${nlDate(a.news_date).split(",")[0]}</span>` : ""}${pl.length ? html`<span class="muted">📍 ${pl.slice(0, 2).map((p) => p.name).join(", ")}</span>` : ""}</div>
+          <strong>${a.title}</strong>
+          <p>${a.dek}</p>
+          <details><summary>hele tekst</summary><div class="prose">${raw(renderMarkdown(a.body))}</div></details>
+        </div>
+        <fieldset class="lr-choice" aria-label="Beslissing">
+          <label class="ok"><input type="radio" name="d_${a.id}" value="ok" checked> ✓</label>
+          <label class="no"><input type="radio" name="d_${a.id}" value="weg"> ✗</label>
+          <label class="la"><input type="radio" name="d_${a.id}" value="later"> later</label>
+        </fieldset>
+      </div>`;
+    })}
+    <div class="lr-submit"><button class="btn btn-big" name="action" value="save">Opslaan: ✓ online, ✗ weg</button></div>
+  </form>` : html`<p class="adm-empty">Niks te keuren in deze selectie. 🎉</p>`}
+  ${total ? html`<form method="post" action="/redactie/lijst/weg?${qs}" class="lr-bulk">
+    <p class="adm-help">Wil je deze hele selectie (${total} artikelen) niet op de site? Dan kun je ze in één keer afwijzen. Ze komen dan niet online.</p>
+    <button class="btn btn-danger" name="action" value="delete">✗ Hele selectie afwijzen (${total})</button>
+  </form>` : ""}`;
+  return shell("Lijst keuren", body, "lijst");
+}
 
 /** Snel keuren: één artikel per scherm, grote knoppen, daarna meteen het volgende. */
 export function quick(a, { left = 0, leftArchive = 0, skip = "" } = {}) {
@@ -64,7 +108,8 @@ export function quick(a, { left = 0, leftArchive = 0, skip = "" } = {}) {
     <a class="btn btn-ghost" href="/redactie/artikel/${a.id}">✎ Bewerk</a>
     <button class="btn btn-ghost" name="action" value="later">Later</button>
     <button class="btn quick-ok" name="action" value="approve">✓ Online</button>
-  </form>`;
+  </form>
+  <p class="quick-keys">Sneltoetsen: <kbd>J</kbd> online · <kbd>X</kbd> weg · <kbd>L</kbd> later · <kbd>E</kbd> bewerken</p>`;
   return shell("Snel keuren", body, "snel");
 }
 
