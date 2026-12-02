@@ -11,7 +11,7 @@ import * as P from "./places.js";
 import { CATEGORIES } from "./categories.js";
 import { coverSvg, findPhoto, photoForArticle, setPhoto } from "./images.js";
 import { esc } from "./util.js";
-import { onPublished } from "./notify.js";
+import { onPublished, validAction } from "./notify.js";
 import { imgSrc } from "./views/components.js";
 import * as ST from "./stats.js";
 import * as AS from "./views/admin-stats.js";
@@ -97,6 +97,28 @@ app.get("/nieuws/:slug", (req, res, next) => {
   const a = DB.articleBySlug(req.params.slug);
   if (!a || a.status !== "published") return next();
   send(res, V.article(a));
+});
+
+// Keuren vanuit de telefoonmelding (ondertekende link, 24 uur geldig)
+app.post("/api/keur/:id/:action", (req, res) => {
+  const id = Number(req.params.id), action = req.params.action;
+  if (!["online", "weg"].includes(action) || !validAction(id, action, req.query.exp, String(req.query.t || ""))) return res.status(403).type("text").send("Ongeldige of verlopen link. Keur dit artikel in de redactie.");
+  const a = DB.articleById(id);
+  if (!a) return res.status(404).type("text").send("Artikel bestaat niet meer.");
+  const now = new Date().toISOString();
+  const who = `${config.editorName || config.adminUser} (telefoon)`;
+  if (action === "online") {
+    if (a.status === "published" && !a.ai_label) return res.type("text").send("Stond al online.");
+    if (a.status === "rejected") return res.status(409).type("text").send("Dit artikel was al afgewezen.");
+    const wasOnline = a.status === "published";
+    db.prepare("UPDATE articles SET status = 'published', ai_label = 0, published_at = COALESCE(published_at, created_at), reviewed_by = ?, updated_at = ? WHERE id = ?").run(who, now, id);
+    if (!wasOnline) onPublished(DB.articleById(id), DB.placesOf(id).map((r) => P.byId.get(r.place_id)?.slug).filter(Boolean));
+    console.log(`keuren via telefoon: online ${id} ${a.title.slice(0, 60)}`);
+    return res.type("text").send("✓ Staat online");
+  }
+  db.prepare("UPDATE articles SET status = 'rejected', reviewed_by = ?, updated_at = ? WHERE id = ?").run(who, now, id);
+  console.log(`keuren via telefoon: weg ${id} ${a.title.slice(0, 60)}`);
+  res.type("text").send("✗ Afgewezen");
 });
 
 // P2000: de eigen ontvanger stuurt hier elke melding heen (met de geheime sleutel P2000_TOKEN uit .env)

@@ -1,5 +1,23 @@
 // Snelheid: melding op je telefoon bij nieuwe artikelen (ntfy) en zoekmachines direct inseinen (IndexNow).
+import crypto from "node:crypto";
 import { config } from "./config.js";
+
+// ---------- Keuren vanuit de melding ----------
+// Elke knop krijgt een ondertekende link (geheim van de server), 24 uur geldig. Zonder geldige handtekening gebeurt er niets.
+export function signAction(id, action, exp) {
+  return crypto.createHmac("sha256", `keur:${config.adminPassword}`).update(`${id}:${action}:${exp}`).digest("hex").slice(0, 40);
+}
+export function actionUrl(id, action) {
+  const exp = Date.now() + 24 * 3600_000;
+  return `${config.siteUrl}/api/keur/${id}/${action}?exp=${exp}&t=${signAction(id, action, exp)}`;
+}
+export function validAction(id, action, exp, t) {
+  if (!config.adminPassword || !t || Number(exp) < Date.now()) return false;
+  const want = signAction(id, action, Number(exp));
+  return t.length === want.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(want));
+}
+// Tekst van het artikel als platte tekst, voor in de melding (max ~3500 tekens)
+const plain = (md) => String(md || "").replace(/^#+\s*/gm, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^- /gm, "• ").replace(/\n{3,}/g, "\n\n").trim();
 
 /**
  * Pushmelding via ntfy (gratis app voor iPhone/Android, https://ntfy.sh).
@@ -11,16 +29,25 @@ export async function notifyEditor(article, { breaking = false } = {}) {
     const u = new URL(config.ntfyUrl);
     const topic = u.pathname.replace(/^\/+|\/+$/g, "");
     const review = article.status === "review";
+    const todo = review || (article.status === "published" && article.ai_label);
+    // Hele artikel in de melding, zodat je het kunt lezen en meteen kunt keuren met één tik
+    const full = `${article.emoji ? article.emoji + " " : ""}${article.title}\n\n${article.dek}\n\n${plain(article.body)}`;
+    const message = full.length > 3500 ? full.slice(0, 3500).replace(/\s+\S*$/, "") + " …" : full;
     await fetch(u.origin, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         topic,
         title: `${breaking ? "🔴 Vers: " : ""}${review ? "Klaar om te keuren" : "Online, nog keuren"}`,
-        message: `${article.emoji ? article.emoji + " " : ""}${article.title}\n${article.dek}`,
+        message,
         click: `${config.siteUrl}/redactie/snel?id=${article.id}`,
         priority: breaking ? 4 : 3,
         tags: ["newspaper"],
+        actions: todo ? [
+          { action: "http", label: "✓ Online", url: actionUrl(article.id, "online"), method: "POST", clear: true },
+          { action: "http", label: "✗ Weg", url: actionUrl(article.id, "weg"), method: "POST", clear: true },
+          { action: "view", label: "Bewerk", url: `${config.siteUrl}/redactie/artikel/${article.id}` },
+        ] : undefined,
       }),
       signal: AbortSignal.timeout(8000),
     });
