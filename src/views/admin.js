@@ -137,7 +137,7 @@ export function status() {
   const archDone = db.prepare("SELECT COUNT(*) n FROM articles WHERE archive = 1").get().n;
   const archSpent = Number(getSetting("archive_spent_usd", "0"));
   const d = db.prepare(`SELECT AVG((julianday(a.created_at) - julianday(s.published_at)) * 1440) m FROM articles a JOIN source_items s ON s.id = a.source_item_id
-    WHERE a.created_at > datetime('now','-1 day') AND a.demo = 0`).get().m;
+    WHERE a.created_at > datetime('now','-1 day') AND a.demo = 0 AND a.archive = 0 AND COALESCE(s.note, '') != 'startpakket'`).get().m;
   const avgDelay = d == null ? null : Math.max(0, Math.round(d));
   const body = html`<h1>Status</h1>
   <div class="adm-cards">
