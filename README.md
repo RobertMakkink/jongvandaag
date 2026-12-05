@@ -501,3 +501,7 @@ Voorpagina, /net-binnen, rubrieken en alle plaats-, gemeente- en provinciepagina
 
 - **Voorpagina = groot nieuws**: landelijk nieuws, nieuws dat op meerdere sites staat, liveblogs, onderzoek, politiek en buitenland. Klein lokaal nieuws staat op de plaatspagina's, de rubrieken en /net-binnen.
 - **🚨 Live in de buurt** op elke plaatspagina: branden, ongelukken en gaslekken in die plaats of provincie (uit P2000 en NDW), zonder huisnummers en zonder medische meldingen.
+
+### Automatisch: groot nieuws meteen maken
+
+Staat een verhaal op 3 of meer nieuwssites en hebben wij het nog niet, dan start de site zelf "Schrijf nu met AI": eerst een vrije bron die we al hebben, anders zoekt de AI de officiële bron. Nog geen officiële bron? Na 20 minuten opnieuw, maximaal 3 keer. Instellen: `RADAR_AUTO_SITES=3` (vanaf hoeveel sites), uitzetten met `RADAR_AUTO=uit`.

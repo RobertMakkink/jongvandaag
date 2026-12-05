@@ -196,8 +196,8 @@ async function notifyRadar(c, sites, src) {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
         topic: u.pathname.replace(/^\/+|\/+$/g, ""),
-        title: `📡 Groot nieuws (${sites} sites), nog niet bij ons`,
-        message: `${c.title}${src ? "\nEr is een vrije bron: met één klik een artikel maken." : ""}`,
+        title: `📡 Groot nieuws (${sites} sites): wordt nu gemaakt`,
+        message: `${c.title}\n${process.env.RADAR_AUTO === "uit" ? "Klik om het artikel te laten maken." : "De AI zoekt de officiële bron en schrijft het artikel. Je krijgt zo een melding om te keuren."}`,
         click: `${config.siteUrl}/redactie/radar#c${c.id}`, priority: 4, tags: ["satellite"],
       }),
       signal: AbortSignal.timeout(8000),

@@ -14,6 +14,8 @@ import { processItemNow } from "./pipeline.js";
 const cols = new Set(db.prepare("PRAGMA table_info(radar_clusters)").all().map((c) => c.name));
 if (!cols.has("ai_status")) db.exec("ALTER TABLE radar_clusters ADD COLUMN ai_status TEXT"); // bezig | klaar | geen-bron | fout
 if (!cols.has("ai_note")) db.exec("ALTER TABLE radar_clusters ADD COLUMN ai_note TEXT");
+if (!cols.has("ai_attempts")) db.exec("ALTER TABLE radar_clusters ADD COLUMN ai_attempts INTEGER NOT NULL DEFAULT 0");
+if (!cols.has("ai_last_at")) db.exec("ALTER TABLE radar_clusters ADD COLUMN ai_last_at TEXT");
 
 const OFFICIAL = ["politie.nl", "om.nl", "rijksoverheid.nl", "overheid.nl", "rechtspraak.nl", "brandweer.nl", "nctv.nl", "knmi.nl", "nvwa.nl", "rivm.nl",
   "defensie.nl", "tweedekamer.nl", "koninklijkhuis.nl", "ns.nl", "prorail.nl", "rws.nl", "rijkswaterstaat.nl", "crisis.nl", "nl-alert.nl"];
@@ -32,6 +34,7 @@ export async function writeFromCluster(clusterId, { log = console.log } = {}) {
   if (!c) throw new Error("radarbericht bestaat niet meer");
   const setStatus = (status, note = null) => db.prepare("UPDATE radar_clusters SET ai_status = ?, ai_note = ? WHERE id = ?").run(status, note, c.id);
   setStatus("bezig");
+  db.prepare("UPDATE radar_clusters SET ai_attempts = ai_attempts + 1, ai_last_at = ? WHERE id = ?").run(new Date().toISOString(), c.id);
   try {
     // 1. Al een vrije bron? Meteen schrijven.
     const src = c.source_item_id ? db.prepare("SELECT * FROM source_items WHERE id = ?").get(c.source_item_id) : null;
@@ -102,4 +105,35 @@ function finish(c, r, setStatus, how) {
   const note = db.prepare("SELECT s.note FROM source_items s JOIN radar_clusters c ON c.source_item_id = s.id WHERE c.id = ?").get(c.id)?.note;
   setStatus("geen-bron", note ? `Niet geschreven: ${note}` : "Niet geschreven.");
   return { ok: false, made: r?.made || 0 };
+}
+
+// ---------- Automatisch: nieuws op 3 of meer sites meteen maken ----------
+const MIN_SITES = Math.max(2, Number(process.env.RADAR_AUTO_SITES) || 3); // "meer dan 2 sites"
+const RETRY_MIN = 20, MAX_TRIES = 3;
+let autoBusy = false;
+
+/**
+ * Voor elk verhaal dat op 3+ sites staat en dat wij nog niet hebben: meteen "Schrijf nu met AI".
+ * Nog geen officiële bron? Dan na 20 minuten opnieuw (max. 3 keer), want politie en gemeenten publiceren vaak later.
+ * Uitzetten: RADAR_AUTO=uit in .env.
+ */
+export async function autoWriteBigStories({ log = console.log, maxPerRound = 3 } = {}) {
+  if (process.env.RADAR_AUTO === "uit" || autoBusy) return 0;
+  autoBusy = true;
+  let done = 0;
+  try {
+    const since = new Date(Date.now() - 12 * 3600_000).toISOString();
+    const retryBefore = new Date(Date.now() - RETRY_MIN * 60_000).toISOString();
+    const todo = db.prepare(`SELECT id, title, sites FROM radar_clusters
+      WHERE sites >= ? AND article_id IS NULL AND dismissed = 0 AND last_seen >= ?
+        AND (ai_status IS NULL OR (ai_status IN ('geen-bron','fout') AND ai_attempts < ? AND ai_last_at < ?))
+      ORDER BY sites DESC, first_seen DESC LIMIT ?`).all(MIN_SITES, since, MAX_TRIES, retryBefore, maxPerRound);
+    for (const c of todo) {
+      log(`radar automatisch (${c.sites} sites): ${c.title.slice(0, 70)}`);
+      const r = await writeFromCluster(c.id, { log }).catch((e) => ({ ok: false, reason: e.message }));
+      log(`  → ${r.ok ? `artikel ${r.articleId}` : r.reason || "niet geschreven"}`);
+      done++;
+    }
+  } finally { autoBusy = false; }
+  return done;
 }

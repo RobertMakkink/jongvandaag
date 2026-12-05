@@ -8,6 +8,7 @@ import { config } from "./config.js";
 import { getSetting, setSetting } from "./db.js";
 import { tick, ingest, processDue, activeSources, isFast } from "./pipeline.js";
 import { scan as radarScan, cleanupRadar } from "./radar.js";
+import { autoWriteBigStories } from "./radar-write.js";
 import { scanP2000, cleanupP2000 } from "./p2000.js";
 import { onSevereIncident, onIncidentUpdate } from "./breaking.js";
 import { scanNdw } from "./ndw.js";
@@ -59,7 +60,10 @@ async function cycle() {
   // Nieuwsradar: wat publiceren andere nieuwssites? (los van de rest, zodat een trage site niets ophoudt)
   if (process.env.RADAR !== "uit" && now - lastRadar >= RADAR_EVERY) {
     lastRadar = now;
-    radarScan({ log: (m) => console.log(m) }).then(() => cleanupRadar()).catch((e) => console.error("radar:", e.message));
+    radarScan({ log: (m) => console.log(m) })
+      .then(() => cleanupRadar())
+      .then(() => autoWriteBigStories({ log: (m) => console.log(m) }))
+      .catch((e) => console.error("radar:", e.message));
   }
   const spread = forced || now - lastSpread >= config.spreadEveryMin * 60_000;
   if (spread) lastSpread = now;
