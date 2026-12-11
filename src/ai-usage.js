@@ -2,12 +2,13 @@
 // Zo zie je in Statistieken precies waar het geld heen gaat.
 import { db } from "./db.js";
 
-// Dollar per miljoen tokens (invoer, uitvoer). Cache lezen = 0,1x invoer, cache schrijven = 1,25x invoer.
+// Dollar per miljoen tokens: invoer, uitvoer en (waar bekend) cache lezen. Anders: cache lezen = 0,1x invoer.
+// Cache schrijven = 1,25x invoer.
 export const PRICES = {
   "claude-haiku-5-5": [0.1, 0.5],
-  "claude-sonnet-5-5": [2, 10],
+  "claude-sonnet-5-5": [2, 10, 0.1],
   "claude-sonnet-5": [2, 10],
-  "claude-opus-5-5": [4, 20],
+  "claude-opus-5-5": [4, 20, 0.2],
   "claude-opus-5": [5, 25],
   "claude-opus-4-8": [5, 25],
 };
@@ -25,10 +26,10 @@ const today = (d = new Date()) => dayFmt.format(d);
 /** Kosten in dollars van één antwoord. */
 export function costOf(model, u) {
   if (!u) return 0;
-  const [pin, pout] = PRICES[model] || PRICES["claude-opus-5-5"];
-  const input = (u.input_tokens || 0) + 1.25 * (u.cache_creation_input_tokens || 0) + 0.1 * (u.cache_read_input_tokens || 0);
+  const [pin, pout, pread = pin * 0.1] = PRICES[model] || PRICES["claude-opus-5-5"];
+  const input = (u.input_tokens || 0) + 1.25 * (u.cache_creation_input_tokens || 0);
   const searches = u.server_tool_use?.web_search_requests || 0;
-  return (input * pin + (u.output_tokens || 0) * pout) / 1e6 + searches * SEARCH_USD;
+  return (input * pin + (u.cache_read_input_tokens || 0) * pread + (u.output_tokens || 0) * pout) / 1e6 + searches * SEARCH_USD;
 }
 
 const upsert = db.prepare(`INSERT INTO ai_usage (day, part, model, calls, input, cache_write, cache_read, output, searches, usd)

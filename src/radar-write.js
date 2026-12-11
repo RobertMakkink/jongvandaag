@@ -66,7 +66,8 @@ export async function writeFromCluster(clusterId, { log = console.log, auto = fa
       run: async (input) => { found = input; return "Opgeslagen."; },
     });
     client ||= new Anthropic({ apiKey: config.anthropicKey, maxRetries: 2, timeout: 300_000 });
-    const model = process.env.RADAR_MODEL || config.model;
+    // Zoeken naar de officiële bron kan met het goedkope model: het artikel zelf schrijft daarna gewoon AI_MODEL.
+    const model = process.env.RADAR_MODEL || "claude-haiku-5-5";
     const params = {
       model, max_tokens: 16000, max_iterations: 12,
       // Elke stap stuurt het hele gesprek (met zoekresultaten) opnieuw mee: met de cache kost dat herhaalde deel maar 10%.

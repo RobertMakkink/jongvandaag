@@ -338,13 +338,14 @@ Het aantal artikelen kan nooit hoger zijn dan wat de bronnen aanleveren: ongevee
 | Onderdeel | Kosten |
 |---|---|
 | Server | Een kleine VPS kost ongeveer €5 tot €10 per maand |
-| Claude, `claude-haiku-5-5` (standaard) | Ongeveer $0,002 per artikel: 500 artikelen per dag kosten ongeveer $1 |
-| Claude, `claude-sonnet-5-5` | Ongeveer $0,03 per artikel |
+| Claude, `claude-sonnet-5-5` (standaard) | Ongeveer $0,03 per artikel: met €2 per dag ongeveer 40 tot 60 artikelen |
+| Claude, `claude-haiku-5-5` | Ongeveer $0,002 per artikel, wel eenvoudiger geschreven |
 | Claude, `claude-opus-5-5` (beste kwaliteit) | Ongeveer $0,06 per artikel |
-| Radar: officiële bron zoeken | Zoekopdrachten kosten 1 cent per stuk, ongeveer 5 cent per verhaal |
+| Radar: officiële bron zoeken (Haiku) | Zoekopdrachten kosten 1 cent per stuk, ongeveer 5 cent per verhaal |
+| Voorfilter, dubbel-check, foto kiezen (Haiku) | Fracties van een cent per bericht |
 | Foto's (Openverse, Commons, Pexels, Pixabay) | Gratis |
 
-Je kiest het model met `AI_MODEL` in `.env`.
+Je kiest het model voor het schrijven met `AI_MODEL` in `.env`. Is het dagbudget op, dan gaan de belangrijkste berichten voor (P2000, nieuws op meerdere sites, daarna het nieuwste).
 
 **Dagbudget**: de AI geeft nooit meer uit dan `AI_DAGBUDGET` euro per dag (standaard 2). We rekenen voorzichtig met 1 dollar = 1 euro, dus de echte rekening blijft er altijd iets onder. Verdeling:
 
@@ -463,7 +464,7 @@ Heb je toestemming van een P2000-dienst om hun feed te gebruiken (sommige bieden
 | `NS_API_KEY=` | Gratis sleutel van apiportal.ns.nl (product "Ns-App"): treinstoringen direct op de site |
 | `P2000_TOKEN=` | Geheime sleutel voor de eigen P2000-ontvanger |
 | `AI_DAGBUDGET=2` | Maximaal aan AI per dag, in euro (0 = geen grens) |
-| `RADAR_MODEL=` | Ander model voor het zoeken naar officiële bronnen (standaard hetzelfde als `AI_MODEL`) |
+| `RADAR_MODEL=` | Model voor het zoeken naar officiële bronnen (standaard `claude-haiku-5-5`; het artikel zelf schrijft `AI_MODEL`) |
 | `WHATSAPP_TIP=` | Telefoonnummer voor tips via WhatsApp, met landcode zonder + (bv. 31612345678). Gebruik een apart nummer (bv. WhatsApp Business). |
 | `RADAR_FEEDS=` | Extra feeds voor de radar, bv. lokale nieuwssites: `Naam|https://.../rss,...` |
 
