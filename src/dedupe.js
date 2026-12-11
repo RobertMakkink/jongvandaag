@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { config } from "./config.js";
+import { trackUsage, overBudget } from "./ai-usage.js";
 import { db } from "./db.js";
 import { tokens, same } from "./radar.js";
 
@@ -31,7 +32,7 @@ const Verdict = z.object({ same_as: z.number().int().describe("id van het artike
 export async function findDuplicate(item, { excludeId = null } = {}) {
   const cands = similarArticles(item.title, item.text || "", { excludeId });
   if (!cands.length) return null;
-  if (!config.anthropicKey) {
+  if (!config.anthropicKey || overBudget(1)) {
     // Zonder AI: alleen bij een heel duidelijke overeenkomst
     const tok = tokens(item.title);
     return cands.find((a) => same(tok, tokens(a.title), 0.6)) || null;
@@ -46,6 +47,7 @@ export async function findDuplicate(item, { excludeId = null } = {}) {
       output_config: { effort: "low", format: betaZodOutputFormat(Verdict) },
       messages: [{ role: "user", content: `<nieuw_bericht>\n${item.title}\n${String(item.text || "").replace(/\s+/g, " ").slice(0, 900)}\n</nieuw_bericht>\n\n<artikelen_op_de_site>\n${list}\n</artikelen_op_de_site>\n\nGaat het nieuwe bericht over hetzelfde voorval als een van deze artikelen? Geef het id, of 0.` }],
     });
+    trackUsage("dubbelcheck", res, MODEL);
     const id = res.parsed_output?.same_as || 0;
     return cands.find((a) => a.id === id) || null;
   } catch (e) {

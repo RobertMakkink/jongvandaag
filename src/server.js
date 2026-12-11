@@ -3,6 +3,7 @@ import express from "express";
 import crypto from "node:crypto";
 import path from "node:path";
 import { config, ROOT } from "./config.js";
+import { usageOverview } from "./ai-usage.js";
 import * as DB from "./db.js";
 import { db, setSetting } from "./db.js";
 import * as V from "./views/pages.js";
@@ -459,7 +460,7 @@ app.post("/redactie/nieuw", async (req, res) => {
 });
 
 // ---------- Redactie: statistieken en beveiliging ----------
-app.get("/redactie/statistieken", (req, res) => sendAdmin(req, res, AS.statsPage(ST.overview())));
+app.get("/redactie/statistieken", (req, res) => sendAdmin(req, res, AS.statsPage({ ...ST.overview(), ai: usageOverview() })));
 app.get("/redactie/beveiliging", (req, res) => {
   const q = String(req.query.q || "").trim().slice(0, 80);
   const hours = [1, 24, 168].includes(Number(req.query.uren)) ? Number(req.query.uren) : 24;

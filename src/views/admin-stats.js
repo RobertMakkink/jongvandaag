@@ -47,6 +47,43 @@ function rank(rows, { empty = "Nog geen gegevens." } = {}) {
   </li>`)}</ol>`;
 }
 
+const PART_LABEL = {
+  schrijven: "Artikelen schrijven",
+  "schrijven: overgeslagen": "Schrijven, daarna overgeslagen",
+  archief: "Archief herschrijven",
+  "archief: overgeslagen": "Archief, overgeslagen",
+  voorfilter: "Voorfilter (is dit nieuws?)",
+  dubbelcheck: "Dubbel-check",
+  fotokeuze: "Foto kiezen",
+  "radar-zoeken": "Radar: officiële bron zoeken",
+};
+const usd = (x) => `$${(x || 0).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const mtok = (x) => (x >= 1e6 ? `${(x / 1e6).toLocaleString("nl-NL", { maximumFractionDigits: 1 })} mln` : n(x));
+const modelName = (m) => (/haiku/.test(m) ? "Haiku" : /sonnet/.test(m) ? "Sonnet" : /opus/.test(m) ? "Opus" : m);
+
+/** AI-kosten: per dag en per onderdeel (geschat met de prijzen van Anthropic, in dollars). */
+function aiSection(ai) {
+  if (!ai) return "";
+  const table = (rows) => rows.length ? html`<div class="table-wrap"><table class="adm-table"><thead><tr><th>Onderdeel</th><th>Model</th><th>Keer</th><th>Tokens in</th><th>Uit</th><th>Zoek</th><th>Kosten</th></tr></thead>
+    <tbody>${rows.map((r) => html`<tr><td>${PART_LABEL[r.part] || r.part}</td><td>${modelName(r.model)}</td><td>${n(r.calls)}</td>
+      <td>${mtok(r.input + r.cache_write + r.cache_read)}${r.cache_read ? html`<br><small class="muted">${Math.round((r.cache_read / Math.max(1, r.input + r.cache_write + r.cache_read)) * 100)}% uit cache</small>` : ""}</td>
+      <td>${mtok(r.output)}</td><td>${n(r.searches)}</td><td><b>${usd(r.usd)}</b><br><small class="muted">${usd(r.usd / Math.max(1, r.calls))} per keer</small></td></tr>`)}</tbody></table></div>`
+    : html`<p class="muted">Nog niets geteld (tellen begint na deze update).</p>`;
+  return html`<section class="adm-card" id="ai-kosten">
+    <h2>🤖 AI-kosten</h2>
+    <p class="muted small">Geschat met de prijzen van Anthropic (in dollars). De echte rekening staat in console.anthropic.com.${ai.budget ? ` Dagbudget: €${ai.budget.toLocaleString("nl-NL")} (vandaag ${Math.min(100, Math.round((ai.today.usd / ai.budget) * 100))}% gebruikt).` : ""}</p>
+    <div class="stat-tiles">
+      ${tile("Vandaag", usd(ai.today.usd), `${n(ai.today.calls)} keer AI · ${n(ai.today.searches)} zoekopdrachten`)}
+      ${tile("Gisteren", usd(ai.yesterday.usd), `${mtok(ai.yesterday.tin)} tokens in, ${mtok(ai.yesterday.tout)} uit`)}
+      ${tile("Laatste 7 dagen", usd(ai.week.usd), `gemiddeld ${usd(ai.week.usd / 7)} per dag`)}
+      ${tile("Laatste 30 dagen", usd(ai.month.usd), "")}
+    </div>
+    <h3>Vandaag per onderdeel</h3>
+    ${table(ai.partsToday)}
+    <details class="viz-table"><summary>Laatste 7 dagen per onderdeel</summary>${table(ai.partsWeek)}</details>
+  </section>`;
+}
+
 function tile(label, value, sub = "") {
   return html`<div class="stat-tile"><span class="stat-label">${label}</span><strong class="stat-num">${value}</strong>${sub ? html`<span class="stat-sub">${sub}</span>` : ""}</div>`;
 }
@@ -69,6 +106,7 @@ export function statsPage(o) {
     ${tile("Laatste 7 dagen", n(o.week.visitors), `${n(o.week.views)} paginaweergaven`)}
     ${tile("Laatste 30 dagen", n(o.month.visitors), `${n(o.month.views)} paginaweergaven`)}
   </div>
+  ${aiSection(o.ai)}
 
   <section class="adm-card">
     <h2>Vandaag per uur</h2>

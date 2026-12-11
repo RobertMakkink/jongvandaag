@@ -338,12 +338,22 @@ Het aantal artikelen kan nooit hoger zijn dan wat de bronnen aanleveren: ongevee
 | Onderdeel | Kosten |
 |---|---|
 | Server | Een kleine VPS kost ongeveer €5 tot €10 per maand |
-| Claude, `claude-opus-5-5` (standaard, beste kwaliteit) | Ongeveer $0,04 tot $0,06 per artikel, dus bij 100 artikelen per dag ongeveer $5 per dag |
-| Claude, `claude-sonnet-5-5` | Ongeveer de helft |
-| Claude, `claude-haiku-5-5` | Ongeveer $0,002 per artikel, wel wat minder goed geschreven |
+| Claude, `claude-haiku-5-5` (standaard) | Ongeveer $0,002 per artikel: 500 artikelen per dag kosten ongeveer $1 |
+| Claude, `claude-sonnet-5-5` | Ongeveer $0,03 per artikel |
+| Claude, `claude-opus-5-5` (beste kwaliteit) | Ongeveer $0,06 per artikel |
+| Radar: officiële bron zoeken | Zoekopdrachten kosten 1 cent per stuk, ongeveer 5 cent per verhaal |
 | Foto's (Openverse, Commons, Pexels, Pixabay) | Gratis |
 
-Je kiest het model met `AI_MODEL` in `.env`. Zet in de Anthropic Console een maandlimiet, dan weet je zeker dat je niet meer uitgeeft dan je wilt.
+Je kiest het model met `AI_MODEL` in `.env`.
+
+**Dagbudget**: de AI geeft nooit meer uit dan `AI_DAGBUDGET` euro per dag (standaard 2). We rekenen voorzichtig met 1 dollar = 1 euro, dus de echte rekening blijft er altijd iets onder. Verdeling:
+
+- Gewone artikelen stoppen bij 90% van het budget. De rest blijft in de rij en gaat de volgende dag verder (berichten ouder dan 48 uur vervallen).
+- De radar zoekt zelf officiële bronnen tot 50% van het budget, zodat er altijd genoeg overblijft voor gewone artikelen.
+- Breaking nieuws (P2000) en wat jullie zelf aanklikken gaan door tot 100%.
+- Is het budget op, dan krijg je één melding op je telefoon.
+
+Wat het precies kost, per onderdeel, zie je in de redactie onder **📊 Bezoekers → 🤖 AI-kosten**. Zet voor de zekerheid ook een maandlimiet in de Anthropic Console.
 
 ## Plaatsenlijst bijwerken
 
@@ -452,6 +462,8 @@ Heb je toestemming van een P2000-dienst om hun feed te gebruiken (sommige bieden
 |---|---|
 | `NS_API_KEY=` | Gratis sleutel van apiportal.ns.nl (product "Ns-App"): treinstoringen direct op de site |
 | `P2000_TOKEN=` | Geheime sleutel voor de eigen P2000-ontvanger |
+| `AI_DAGBUDGET=2` | Maximaal aan AI per dag, in euro (0 = geen grens) |
+| `RADAR_MODEL=` | Ander model voor het zoeken naar officiële bronnen (standaard hetzelfde als `AI_MODEL`) |
 | `WHATSAPP_TIP=` | Telefoonnummer voor tips via WhatsApp, met landcode zonder + (bv. 31612345678). Gebruik een apart nummer (bv. WhatsApp Business). |
 | `RADAR_FEEDS=` | Extra feeds voor de radar, bv. lokale nieuwssites: `Naam|https://.../rss,...` |
 

@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { config } from "./config.js";
+import { trackUsage, overBudget } from "./ai-usage.js";
 
 const MODEL = "claude-haiku-5-5";
 const Verdict = z.object({
@@ -31,7 +32,7 @@ export const prefilterSpend = { usd: 0, calls: 0 };
 
 /** true = nieuws, false = geen nieuws, null = onbekend (geen sleutel of fout: dan laten we het door). */
 export async function isNewsworthy(item) {
-  if (!config.anthropicKey) return null;
+  if (!config.anthropicKey || overBudget(1)) return null;
   client ||= new Anthropic({ apiKey: config.anthropicKey, maxRetries: 2, timeout: 30_000 });
   const text = String(item.text || "").replace(/\s+/g, " ").slice(0, 1200);
   try {
@@ -42,6 +43,7 @@ export async function isNewsworthy(item) {
       output_config: { effort: "low", format: betaZodOutputFormat(Verdict) },
       messages: [{ role: "user", content: `<bericht>\nAfzender: ${item.org || item.source}\nTitel: ${item.title}\n${text}\n</bericht>\n\nIs dit nieuws voor de site?` }],
     });
+    trackUsage("voorfilter", res, MODEL);
     prefilterSpend.calls++;
     prefilterSpend.usd += ((res.usage?.input_tokens || 0) * 0.1 + (res.usage?.output_tokens || 0) * 0.5) / 1e6;
     if (res.stop_reason === "refusal" || !res.parsed_output) return null;

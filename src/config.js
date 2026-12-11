@@ -38,7 +38,7 @@ export const config = {
 
   // AI (Claude API)
   anthropicKey: env("ANTHROPIC_API_KEY", ""),
-  model: env("AI_MODEL", "claude-opus-5-5"),
+  model: env("AI_MODEL", "claude-haiku-5-5"), // goedkoopst: ~0,2 cent per artikel (Opus ~6 cent)
   effort: env("AI_EFFORT", "medium"),
   useFallbacks: env("AI_FALLBACKS", "true") === "true",
 

@@ -9,6 +9,8 @@ import { slugify, nlDay } from "./util.js";
 import { notifyEditor, onPublished } from "./notify.js";
 import { findDuplicate } from "./dedupe.js";
 import { isNewsworthy } from "./prefilter.js";
+import { overBudget, BUDGET_MSG } from "./ai-usage.js";
+import { notifyRedactie } from "./notify.js";
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -245,6 +247,7 @@ export async function processBatch(limit) {
   const queue = [...items];
   const workers = Array.from({ length: Math.min(config.concurrency, queue.length) }, async () => {
     while (queue.length && !stop && !fatal) {
+      if (overBudget(0.9)) { stop = true; break; } // dagbudget: de rest wacht tot morgen
       const item = queue.shift();
       try {
         const r = await processOne(item);
@@ -267,6 +270,7 @@ export async function processBatch(limit) {
  */
 export async function processDue({ spread = true } = {}) {
   if (!config.anthropicKey) return { made: 0 };
+  if (overBudget(0.9)) { budgetNotice(); return { made: 0 }; }
   const q = quota();
   if (!q.remaining) return { made: 0 };
   const fresh = freshCount();
@@ -276,6 +280,15 @@ export async function processDue({ spread = true } = {}) {
   const r = await processBatch(n);
   setSetting("last_run", new Date().toISOString());
   return r;
+}
+
+/** Eén keer per dag melden dat het AI-budget op is. */
+function budgetNotice() {
+  const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  if (getSetting("ai_budget_notice") === day) return;
+  setSetting("ai_budget_notice", day);
+  log(BUDGET_MSG);
+  notifyRedactie({ title: "AI-dagbudget op", message: `${BUDGET_MSG}. Nieuwe berichten blijven in de rij staan. Breaking nieuws en jullie eigen acties gaan door tot het hele budget op is.` }).catch(() => {});
 }
 
 /** Alles in één keer (voor `npm run worker:once` en tests). */

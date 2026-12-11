@@ -6,6 +6,7 @@ import { config } from "./config.js";
 import { CATEGORY_KEYS, CATEGORIES } from "./categories.js";
 import { SOURCE_LABELS } from "./sources/index.js";
 import { SUBJECTS, PHOTO_GUIDE } from "./photo-ai.js";
+import { trackUsage, overBudget, BUDGET_MSG } from "./ai-usage.js";
 
 let client = null;
 function getClient() {
@@ -96,6 +97,7 @@ ${PHOTO_GUIDE.replace("Kies drie dingen:", "Vul photo_subject, photo_search en p
  * @returns {Promise<{ok:true, article: z.infer<typeof ArticleSchema>, usage:any} | {ok:false, reason:string, retry:boolean}>}
  */
 export async function rewrite(item, opts = {}) {
+  if (overBudget(1)) return { ok: false, reason: BUDGET_MSG, retry: true, stop: true };
   const c = getClient();
   const sourceBlock = [
     `Afzender: ${item.org || SOURCE_LABELS[item.source] || item.source}`,
@@ -122,7 +124,7 @@ export async function rewrite(item, opts = {}) {
     output_config: { effort: opts.effort || config.effort, format: betaZodOutputFormat(ArticleSchema) },
     messages: [{ role: "user", content: `<bronbericht>\n${sourceBlock}\n</bronbericht>\n\n${opts.archive ? `Let op: dit is archiefnieuws van ${new Date(item.published_at).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" })}. Schrijf in de verleden tijd en noem de datum, zodat duidelijk is wanneer het gebeurde. ` : ""}Schrijf hier een ${config.siteName}-artikel van volgens de richtlijnen.${credit}${p2000}${own}` }],
   };
-  if (config.useFallbacks && opts.fallbacks !== false) {
+  if (config.useFallbacks && opts.fallbacks !== false && !/haiku/.test(params.model)) {
     params.betas = ["server-side-fallback-2026-07-01"];
     params.fallbacks = "default";
   }
@@ -140,6 +142,8 @@ export async function rewrite(item, opts = {}) {
         res = await c.beta.messages.parse(params);
       } else throw e;
     }
+    const part = opts.part || (opts.archive ? "archief" : "schrijven");
+    trackUsage(res.parsed_output?.skip ? `${part}: overgeslagen` : part, res, params.model);
     if (res.stop_reason === "refusal") {
       return { ok: false, reason: `geweigerd (${res.stop_details?.category || "onbekend"})`, retry: false, usage: res.usage };
     }

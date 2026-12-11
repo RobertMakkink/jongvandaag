@@ -8,6 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { config } from "./config.js";
+import { trackUsage, overBudget, BUDGET_MSG } from "./ai-usage.js";
 import { db } from "./db.js";
 import { processItemNow } from "./pipeline.js";
 
@@ -29,7 +30,7 @@ function govDomains(town) {
   } catch { return []; }
 }
 
-export async function writeFromCluster(clusterId, { log = console.log } = {}) {
+export async function writeFromCluster(clusterId, { log = console.log, auto = false } = {}) {
   const c = db.prepare("SELECT * FROM radar_clusters WHERE id = ?").get(clusterId);
   if (!c) throw new Error("radarbericht bestaat niet meer");
   const setStatus = (status, note = null) => db.prepare("UPDATE radar_clusters SET ai_status = ?, ai_note = ? WHERE id = ?").run(status, note, c.id);
@@ -44,6 +45,7 @@ export async function writeFromCluster(clusterId, { log = console.log } = {}) {
       return finish(c, r, setStatus, "uit vrije bron");
     }
     if (!config.anthropicKey) { setStatus("fout", "ANTHROPIC_API_KEY ontbreekt"); return { ok: false }; }
+    if (overBudget(auto ? 0.5 : 1)) { setStatus("fout", BUDGET_MSG); return { ok: false, reason: BUDGET_MSG }; }
     // 2. Zelf zoeken op officiële websites
     const places = JSON.parse(c.places || "[]");
     const town = places[0]?.name || null;
@@ -64,19 +66,25 @@ export async function writeFromCluster(clusterId, { log = console.log } = {}) {
       run: async (input) => { found = input; return "Opgeslagen."; },
     });
     client ||= new Anthropic({ apiKey: config.anthropicKey, maxRetries: 2, timeout: 300_000 });
+    const model = process.env.RADAR_MODEL || config.model;
     const params = {
-      model: config.model, max_tokens: 16000, max_iterations: 12,
+      model, max_tokens: 16000, max_iterations: 12,
+      // Elke stap stuurt het hele gesprek (met zoekresultaten) opnieuw mee: met de cache kost dat herhaalde deel maar 10%.
+      cache_control: { type: "ephemeral" },
       output_config: { effort: "low" },
       system: `Je zoekt voor de nieuwsredactie van ${config.siteName} naar de OFFICIËLE bron van een nieuwsgebeurtenis: politie, Openbaar Ministerie, gemeente, veiligheidsregio/brandweer, Rijksoverheid, Rechtspraak of een andere overheidsinstantie. Gebruik web_search (alleen officiële websites) en web_fetch om de pagina te lezen. De koppen van andere nieuwssites die je krijgt zijn alleen een aanwijzing waar en waarnaar je moet zoeken: gebruik hun formuleringen niet en neem geen feiten over die je niet zelf in een officiële bron terugvindt. Vind je geen officiële bron over precies deze gebeurtenis, sla dan op met gevonden=false. Werk snel: dit is breaking nieuws.`,
       tools: [
         saveTool,
         { type: "web_search_20260209", name: "web_search", max_uses: 5, allowed_domains: domains },
-        { type: "web_fetch_20260209", name: "web_fetch", max_uses: 4, allowed_domains: domains },
+        // Een persbericht past ruim in 8000 tokens; zo slepen hele webpagina's (menu's, voetteksten) niet elke stap mee.
+        { type: "web_fetch_20260209", name: "web_fetch", max_uses: 4, allowed_domains: domains, max_content_tokens: 8000 },
       ],
       messages: [{ role: "user", content: `Gebeurtenis (koppen bij andere media, alleen als aanwijzing):\n${heads.map((h) => `- ${h}`).join("\n")}\n${town ? `Plaats: ${town}\n` : ""}Eerste melding: ${c.first_seen}\n\nZoek de officiële bron en sla de feiten op.` }],
     };
-    if (config.useFallbacks) { params.betas = ["server-side-fallback-2026-07-01"]; params.fallbacks = "default"; }
-    await client.beta.messages.toolRunner(params).runUntilDone();
+    if (config.useFallbacks && !model.includes("haiku")) { params.betas = ["server-side-fallback-2026-07-01"]; params.fallbacks = "default"; }
+    const runner = client.beta.messages.toolRunner(params);
+    for await (const step of runner) trackUsage("radar-zoeken", step, model);
+    await runner.done();
     if (!found?.gevonden || !/^https?:\/\//.test(found.bron_url || "")) {
       setStatus("geen-bron", "Geen officiële bron gevonden. Zelf checken (bellen/mailen) of later opnieuw proberen.");
       return { ok: false, reason: "geen officiële bron" };
@@ -118,7 +126,7 @@ let autoBusy = false;
  * Uitzetten: RADAR_AUTO=uit in .env.
  */
 export async function autoWriteBigStories({ log = console.log, maxPerRound = 3 } = {}) {
-  if (process.env.RADAR_AUTO === "uit" || autoBusy) return 0;
+  if (process.env.RADAR_AUTO === "uit" || autoBusy || overBudget(0.5)) return 0;
   autoBusy = true;
   let done = 0;
   try {
@@ -129,8 +137,9 @@ export async function autoWriteBigStories({ log = console.log, maxPerRound = 3 }
         AND (ai_status IS NULL OR (ai_status IN ('geen-bron','fout') AND ai_attempts < ? AND ai_last_at < ?))
       ORDER BY sites DESC, first_seen DESC LIMIT ?`).all(MIN_SITES, since, MAX_TRIES, retryBefore, maxPerRound);
     for (const c of todo) {
+      if (overBudget(0.5)) break; // de rest van het budget is voor gewone artikelen
       log(`radar automatisch (${c.sites} sites): ${c.title.slice(0, 70)}`);
-      const r = await writeFromCluster(c.id, { log }).catch((e) => ({ ok: false, reason: e.message }));
+      const r = await writeFromCluster(c.id, { log, auto: true }).catch((e) => ({ ok: false, reason: e.message }));
       log(`  → ${r.ok ? `artikel ${r.articleId}` : r.reason || "niet geschreven"}`);
       done++;
     }

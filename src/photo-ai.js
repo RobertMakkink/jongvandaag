@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { config } from "./config.js";
+import { trackUsage, overBudget } from "./ai-usage.js";
 import { TOPICS, TOPIC_LABELS } from "./photo-topics.js";
 
 export const PHOTO_MODEL = "claude-haiku-5-5";
@@ -55,7 +56,7 @@ const PRICE = [0.1, 0.5]; // Haiku 5.5: $ per miljoen tokens (input, output)
  */
 export async function choosePhotoSubject(a, placeName = null) {
   const c = getClient();
-  if (!c) return null;
+  if (!c || overBudget(1)) return null;
   let tags = a.tags;
   if (typeof tags === "string") { try { tags = JSON.parse(tags); } catch { tags = []; } }
   const text = String(a.body || "").replace(/[#*_>-]/g, " ").replace(/\s+/g, " ").slice(0, 700);
@@ -65,10 +66,11 @@ export async function choosePhotoSubject(a, placeName = null) {
     const res = await c.beta.messages.parse({
       model: PHOTO_MODEL,
       max_tokens: 2000,
-      system: PHOTO_GUIDE,
+      system: [{ type: "text", text: PHOTO_GUIDE, cache_control: { type: "ephemeral" } }],
       output_config: { effort: "low", format: betaZodOutputFormat(PhotoChoiceSchema) },
       messages: [{ role: "user", content: `<artikel>\n${user}\n</artikel>\n\nKies de foto.` }],
     });
+    trackUsage("fotokeuze", res, PHOTO_MODEL);
     spend.calls++;
     spend.usd += ((res.usage?.input_tokens || 0) * PRICE[0] + (res.usage?.output_tokens || 0) * PRICE[1]) / 1e6;
     if (res.stop_reason === "refusal" || !res.parsed_output) return null;
