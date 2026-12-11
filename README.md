@@ -446,21 +446,11 @@ Wat de site ermee doet:
 
 Heb je toestemming van een P2000-dienst om hun feed te gebruiken (sommige bieden een betaald abonnement), zet die dan in `P2000_FEED=` (RSS). Uitzetten: `P2000=uit`. Alleen meldingen, geen automatisch bericht: `P2000_ARTIKEL=uit`.
 
-## Onderzoek (🔎 in de redactie)
-
-- **Onderwerpen**: klik op "Nieuwe onderwerpen laten bedenken". De AI bedenkt er 15 op basis van het nieuws, de radar en lezerstips, en geeft ze een score (impact, jongeren, haalbaarheid). Je ziet alleen de beste 5; de rest staat onder "andere ideeën".
-- **Claimen**: "🙋 Ik pak dit op" zet jouw naam erbij. Alleen de redactie ziet dat, bezoekers niet.
-- **AI-onderzoek**: elke ochtend (na 6 uur) doet de AI zelf één onderzoek met CBS-cijfers, ons eigen archief (politie, OM, rechtbanken, gemeenten, Kamer) en officiële websites. Het resultaat komt als **concept** in Snel keuren, met "Zo hebben we dit onderzocht" en de bronnen. Jullie checken het en zetten het online. Ook per onderwerp te starten met "🤖 Laat AI onderzoeken". Kosten: ongeveer 1 tot 3 dollar per onderzoek. Aantal per dag: `ONDERZOEK_PER_DAG=1` in `.env` (0 = uit).
-- **Woo-verzoeken**: heeft een onderzoek documenten nodig die niet openbaar zijn, dan zet de AI het op "Woo-verzoek nodig" met een kant-en-klare brief. Waar je het verzoek indient, haalt de site uit het overheidsregister. Klik na versturen op "Verstuurd": de site houdt de termijn bij (4 weken, +2 bij verdaging) en stuurt een melding als die verloopt, met een ingebrekestelling klaar.
-
-Waarom de redactie de onderzoeken checkt: een onthulling die niet klopt over een gemeente, bedrijf of persoon is smaad, en daar ben jij als uitgever verantwoordelijk voor. Goed gecheckt onderzoek maakt je juist geloofwaardig.
-
 ## Nieuwe bronnen en instellingen
 
 | Instelling in `.env` | Wat |
 |---|---|
 | `NS_API_KEY=` | Gratis sleutel van apiportal.ns.nl (product "Ns-App"): treinstoringen direct op de site |
-| `ONDERZOEK_PER_DAG=1` | Aantal AI-onderzoeken per dag (0 = uit) |
 | `P2000_TOKEN=` | Geheime sleutel voor de eigen P2000-ontvanger |
 | `WHATSAPP_TIP=` | Telefoonnummer voor tips via WhatsApp, met landcode zonder + (bv. 31612345678). Gebruik een apart nummer (bv. WhatsApp Business). |
 | `RADAR_FEEDS=` | Extra feeds voor de radar, bv. lokale nieuwssites: `Naam|https://.../rss,...` |
@@ -499,7 +489,7 @@ De voorpagina laat niet alles zien: het grootste nieuws, een korte "Net binnen",
 
 Voorpagina, /net-binnen, rubrieken en alle plaats-, gemeente- en provinciepagina's kijken elke 10 seconden of er iets nieuws is. Nieuwe berichten schuiven er bovenaan in met een rood NIEUW-label; lezers hoeven niet te verversen.
 
-- **Voorpagina = groot nieuws**: landelijk nieuws, nieuws dat op meerdere sites staat, liveblogs, onderzoek, politiek en buitenland. Klein lokaal nieuws staat op de plaatspagina's, de rubrieken en /net-binnen.
+- **Voorpagina = groot nieuws**: landelijk nieuws, nieuws dat op meerdere sites staat, liveblogs, politiek en buitenland. Klein lokaal nieuws staat op de plaatspagina's, de rubrieken en /net-binnen.
 - **🚨 Live in de buurt** op elke plaatspagina: branden, ongelukken en gaslekken in die plaats of provincie (uit P2000 en NDW), zonder huisnummers en zonder medische meldingen.
 
 ### Automatisch: groot nieuws meteen maken

@@ -140,8 +140,8 @@ export function latest({ limit = 20, offset = 0, category = null, excludeIds = [
   return db.prepare(`SELECT a.* FROM articles a WHERE ${PUB} ${arch} ${ex} ORDER BY ${NEWS_ORDER} LIMIT ? OFFSET ?`).all(limit, offset);
 }
 
-// Voorpagina-nieuws: landelijk, op meerdere sites (hitte), liveblog of eigen onderzoek. Klein lokaal nieuws niet.
-export const HOME_WORTHY = "(a.heat >= 2 OR a.is_national = 1 OR a.live = 1 OR a.kind = 'onderzoek' OR a.category IN ('politiek','internationaal'))";
+// Voorpagina-nieuws: landelijk, op meerdere sites (hitte) of liveblog. Klein lokaal nieuws niet.
+export const HOME_WORTHY = "(a.heat >= 2 OR a.is_national = 1 OR a.live = 1 OR a.category IN ('politiek','internationaal'))";
 /** Belangrijkste nieuws voor de voorpagina (nieuwste eerst). */
 export function homeNews({ limit = 12, excludeIds = [] } = {}) {
   const ex = excludeIds.length ? `AND a.id NOT IN (${excludeIds.map(Number).join(",")})` : "";

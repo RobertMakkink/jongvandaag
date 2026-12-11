@@ -1,6 +1,6 @@
 // Redactieleden: elk een eigen account. Wachtwoorden worden veilig opgeslagen (scrypt met zout), nooit leesbaar.
 //  - beheerder: mag alles, ook gebruikers aanmaken en verwijderen
-//  - redacteur: mag artikelen keuren, schrijven en onderzoeken doen
+//  - redacteur: mag artikelen keuren en schrijven
 // Het account uit .env (ADMIN_USER / ADMIN_PASSWORD) is altijd beheerder en kan niet verwijderd worden,
 // zodat je jezelf nooit buitensluit.
 import crypto from "node:crypto";

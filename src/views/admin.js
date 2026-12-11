@@ -19,8 +19,6 @@ export function shell(title, body, active = "", { refresh = 0 } = {}) {
   const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
   let liveOpen = [];
   try { liveOpen = db.prepare("SELECT id, title FROM articles WHERE live = 1 AND status != 'rejected' ORDER BY live_started_at DESC LIMIT 3").all(); } catch { /* nog geen liveblogs */ }
-  let researchTodo = 0;
-  try { researchTodo = db.prepare("SELECT COUNT(*) n FROM research_topics WHERE status IN ('woo-nodig','concept') OR (status = 'woo-verstuurd' AND woo_deadline < ?)").get(new Date().toISOString()).n; } catch { /* nog geen onderzoek */ }
   let radarMissing = 0;
   try { radarMissing = db.prepare("SELECT COUNT(*) n FROM radar_clusters WHERE sites >= 3 AND article_id IS NULL AND dismissed = 0 AND last_seen >= ?").get(new Date(Date.now() - 12 * 3600_000).toISOString()).n; } catch { /* radar nog niet gestart */ }
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,7 +33,6 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
     <a href="/redactie/lijst" class="${active === "lijst" ? "on" : ""}">☰ Lijst keuren</a>
     ${liveOpen.map((l) => html`<a href="/redactie/live/${l.id}" class="adm-live${active === "live" ? " on" : ""}">🔴 Live: ${l.title.slice(0, 28)}${l.title.length > 28 ? "…" : ""}</a>`)}
     <a href="/redactie/nieuw" class="${active === "nieuw" ? "on" : ""}">✍️ Nieuw artikel</a>
-    <a href="/redactie/onderzoek" class="${active === "onderzoek" ? "on" : ""}">🔎 Onderzoek${researchTodo ? html` <b>${researchTodo}</b>` : ""}</a>
     <a href="/redactie/radar" class="${active === "radar" ? "on" : ""}">📡 Radar${radarMissing ? html` <b>${radarMissing}</b>` : ""}</a>
     <a href="/redactie" class="${active === "review" ? "on" : ""}">Te keuren</a>
     <a href="/redactie?status=published" class="${active === "published" ? "on" : ""}">Online</a>

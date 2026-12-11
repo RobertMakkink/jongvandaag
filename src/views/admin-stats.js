@@ -301,7 +301,7 @@ export function usersPage({ users, me, msg, suggestion }) {
       </div>
       <div class="form-2">
         <label>Wachtwoord <small>(min. 12 tekens; voorstel staat al ingevuld)</small><input name="password" required minlength="12" value="${suggestion}"></label>
-        <label>Rol<select name="role"><option value="redacteur">Redacteur: keuren, schrijven, onderzoeken</option><option value="beheerder">Beheerder: ook gebruikers beheren</option></select></label>
+        <label>Rol<select name="role"><option value="redacteur">Redacteur: keuren en schrijven</option><option value="beheerder">Beheerder: ook gebruikers beheren</option></select></label>
       </div>
       <button class="btn" type="submit">Account maken</button>
       <p class="muted small">Inloggen gaat via ${"/redactie"} met de gebruikersnaam en het wachtwoord. Het nieuwe lid kan het wachtwoord daarna zelf wijzigen via 👤.</p>

@@ -13,9 +13,6 @@ import { scanP2000, cleanupP2000 } from "./p2000.js";
 import { onSevereIncident, onIncidentUpdate } from "./breaking.js";
 import { scanNdw } from "./ndw.js";
 let lastNdw = 0;
-import { dailyResearch, checkWooDeadlines } from "./research.js";
-import { notifyRedactie } from "./notify.js";
-let lastResearchCheck = 0;
 
 const RADAR_EVERY = Math.max(1, Number(process.env.RADAR_INTERVAL_MIN) || 2) * 60_000;
 const P2000_EVERY = 60_000;
@@ -50,12 +47,6 @@ async function cycle() {
   if (process.env.NDW !== "uit" && now - lastNdw >= 3 * 60_000) {
     lastNdw = now;
     scanNdw({ log: (m) => console.log(m), onSevere: onSevereIncident }).catch((e) => console.error("NDW:", e.message));
-  }
-  // Onderzoek: elke ochtend één AI-onderzoek (concept), en verlopen Woo-termijnen melden
-  if (now - lastResearchCheck >= 10 * 60_000) {
-    lastResearchCheck = now;
-    dailyResearch({ log: (m) => console.log(m), notify: notifyRedactie }).catch((e) => console.error("onderzoek:", e.message));
-    checkWooDeadlines({ notify: notifyRedactie }).catch((e) => console.error("Woo-termijnen:", e.message));
   }
   // Nieuwsradar: wat publiceren andere nieuwssites? (los van de rest, zodat een trage site niets ophoudt)
   if (process.env.RADAR !== "uit" && now - lastRadar >= RADAR_EVERY) {

@@ -56,7 +56,7 @@ export async function notifyEditor(article, { breaking = false } = {}) {
   }
 }
 
-/** Algemene melding aan de redactie (bv. onderzoek klaar, Woo-termijn verlopen). */
+/** Algemene melding aan de redactie (bv. groot nieuws op de radar). */
 export async function notifyRedactie({ title, message, click = null, priority = 3 }) {
   if (!config.ntfyUrl) return;
   try {
