@@ -40,6 +40,11 @@ export const config = {
   anthropicKey: env("ANTHROPIC_API_KEY", ""),
   model: env("AI_MODEL", "claude-sonnet-5-5"), // ~3 cent per artikel (Haiku ~0,2 cent, Opus ~6 cent)
   effort: env("AI_EFFORT", "medium"),
+  // Nadenken vóór het schrijven kost verborgen uitvoer-tokens. "uit" = niet nadenken (Sonnet en Haiku), ongeveer de helft goedkoper.
+  thinking: env("AI_NADENKEN", "uit") === "aan" ? "aan" : "uit",
+  // Korte automatische meldingen (2-4 zinnen) schrijft het goedkope model
+  modelShort: env("AI_MODEL_KORT", "claude-haiku-5-5"),
+  shortSources: env("KORT_BRONNEN", "p2000,ns,nlalert,aardbeving").split(",").map((s) => s.trim()).filter(Boolean),
   useFallbacks: env("AI_FALLBACKS", "true") === "true",
 
   // "review": redactie keurt elk artikel goed voordat het online komt (geen AI-label nodig).

@@ -50,6 +50,8 @@ function rank(rows, { empty = "Nog geen gegevens." } = {}) {
 const PART_LABEL = {
   schrijven: "Artikelen schrijven",
   "schrijven: overgeslagen": "Schrijven, daarna overgeslagen",
+  "korte melding": "Korte meldingen (P2000, NS, NL-Alert, aardbeving)",
+  "korte melding: overgeslagen": "Korte melding, overgeslagen",
   archief: "Archief herschrijven",
   "archief: overgeslagen": "Archief, overgeslagen",
   voorfilter: "Voorfilter (is dit nieuws?)",

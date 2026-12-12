@@ -338,7 +338,8 @@ Het aantal artikelen kan nooit hoger zijn dan wat de bronnen aanleveren: ongevee
 | Onderdeel | Kosten |
 |---|---|
 | Server | Een kleine VPS kost ongeveer €5 tot €10 per maand |
-| Claude, `claude-sonnet-5-5` (standaard) | Ongeveer $0,03 per artikel: met €2 per dag ongeveer 40 tot 60 artikelen |
+| Claude, `claude-sonnet-5-5` (standaard, zonder nadenken) | Ongeveer $0,015 per artikel: met €2 per dag ongeveer 90 tot 110 artikelen. Met `AI_NADENKEN=aan` ongeveer het dubbele per artikel |
+| Korte meldingen (P2000, NS, NL-Alert, aardbevingen) | Met `claude-haiku-5-5`: ongeveer $0,002 per melding (`AI_MODEL_KORT`, welke bronnen: `KORT_BRONNEN`) |
 | Claude, `claude-haiku-5-5` | Ongeveer $0,002 per artikel, wel eenvoudiger geschreven |
 | Claude, `claude-opus-5-5` (beste kwaliteit) | Ongeveer $0,06 per artikel |
 | Radar: officiële bron zoeken (Haiku) | Zoekopdrachten kosten 1 cent per stuk, ongeveer 5 cent per verhaal |
@@ -464,6 +465,8 @@ Heb je toestemming van een P2000-dienst om hun feed te gebruiken (sommige bieden
 | `NS_API_KEY=` | Gratis sleutel van apiportal.ns.nl (product "Ns-App"): treinstoringen direct op de site |
 | `P2000_TOKEN=` | Geheime sleutel voor de eigen P2000-ontvanger |
 | `AI_DAGBUDGET=2` | Maximaal aan AI per dag, in euro (0 = geen grens) |
+| `AI_NADENKEN=uit` | Nadenken vóór het schrijven uit (standaard, ongeveer de helft goedkoper) of `aan` |
+| `AI_MODEL_KORT=claude-haiku-5-5` | Model voor korte automatische meldingen (P2000, NS, NL-Alert, aardbevingen) |
 | `RADAR_MODEL=` | Model voor het zoeken naar officiële bronnen (standaard `claude-haiku-5-5`; het artikel zelf schrijft `AI_MODEL`) |
 | `WHATSAPP_TIP=` | Telefoonnummer voor tips via WhatsApp, met landcode zonder + (bv. 31612345678). Gebruik een apart nummer (bv. WhatsApp Business). |
 | `RADAR_FEEDS=` | Extra feeds voor de radar, bv. lokale nieuwssites: `Naam|https://.../rss,...` |
