@@ -35,7 +35,7 @@ function global:RrmApps {
       pm2 = @('tv-beheer'); taken = @('TV-Bewaking'); env = $null
       kopie = @(
         @{ van = "$b\tv febo\beheer-app\data"; naar = 'data/tv/data' },
-        @{ van = 'C:\inetpub\sites\tv-rrmvisuals'; naar = 'data/tv/site' }
+        @{ van = 'C:\inetpub\sites\tv-rrmvisuals'; naar = 'data/tv/site'; inhoud = $true }
       )
       dns = @('Cloudflare, domein rrmvisuals.nl: record "tv"')
     }
