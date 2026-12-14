@@ -1,0 +1,2 @@
+Extra Caddy-sites voor deze server. De bestanden hier (*.caddy) maakt ~/rrm-server/scripts/app.sh;
+ze staan niet in Git. Is de map leeg, dan draait alleen jongvandaag.

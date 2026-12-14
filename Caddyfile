@@ -14,3 +14,6 @@ http://{$SERVER_IP:localhost} {
 	encode zstd gzip
 	reverse_proxy web:3000
 }
+
+# Andere sites op deze server (~/rrm-server zet hier zijn domeinen neer). Leeg is ook goed.
+import /etc/caddy/extra/*.caddy
