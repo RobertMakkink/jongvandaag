@@ -4,7 +4,7 @@
 # Daarna:
 #   Zet-Over donerspot     app op de pc stoppen, gegevens en geheimen naar de server, daar aanzetten
 #   Zet-Terug donerspot    als het op de server niet goed gaat: op de pc weer aan, op de server uit
-# Apps: donerspot dirkgiveaways tv dcblacklist prijzenbot robertmakkink phillar
+# Apps: donerspot dirkgiveaways tv dcblacklist robertmakkink phillar
 # Geheimen (.env) en gegevens gaan via SSH rechtstreeks naar de server, nooit via GitHub of de chat.
 
 $global:RrmServer = 'root@5.222.57.171'
@@ -47,12 +47,6 @@ function global:RrmApps {
       )
       dns = @('Cloudflare, domein dcblacklist.com: records "dcblacklist.com" (@) en "www"',
               'Cloudflare, domein rrmvisuals.nl: record "db" (de bot kan maar op een plek draaien)')
-    }
-    'prijzenbot' = @{
-      pm2 = @(); taken = @('PrijzenBot'); env = "$b\30 min\.env"
-      kopie = @('dm-extra.json', 'dm-links.json', 'dm-threads.json', 'pending-payments.json', 'newsletter.json',
-                'newsletter-emails.json', 'last-giveaway.json', 'dm-attachments') | ForEach-Object { @{ van = "$b\30 min\$_"; naar = "data/prijzenbot/$_" } }
-      dns = @()
     }
     'robertmakkink' = @{ pm2 = @(); taken = @(); env = $null; kopie = @(); dns = @('Strato, domein robertmakkink.nl: het A-record van robertmakkink.nl (www volgt vanzelf)') }
     'phillar' = @{ pm2 = @(); taken = @(); env = $null; kopie = @(); dns = @('Strato, domein phillar.nl: het A-record van phillar.nl (www volgt vanzelf)') }
@@ -124,15 +118,6 @@ function global:RrmStop([string]$app, $def) {
     Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*houd-draaiend*' -or $_.CommandLine -like '*\DB\src\index.js*' } |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Write-Host '  DC Blacklist Bot gestopt'
-  }
-  if ($app -eq 'prijzenbot') {
-    # run-forever.ps1 en alles wat die gestart heeft (de bot en de waakhond)
-    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*run-forever.ps1*' } | ForEach-Object {
-      $w = $_.ProcessId
-      Get-CimInstance Win32_Process -Filter "ParentProcessId=$w" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-      Stop-Process -Id $w -Force -ErrorAction SilentlyContinue
-    }
-    Write-Host '  PrijzenBot gestopt'
   }
   foreach ($p in $def.pm2) { RrmPm2 'stop' $p }
 }
@@ -225,12 +210,10 @@ function global:Zet-Terug([string]$App) {
     $taak = Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
     if ($taak) { $taak | Enable-ScheduledTask | Out-Null; Write-Host "  taak weer aan: $t" }
   }
-  foreach ($t in @('DC Blacklist Bot', 'PrijzenBot')) {
-    if ($def.taken -contains $t) { Start-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue }
-  }
+  if ($def.taken -contains 'DC Blacklist Bot') { Start-ScheduledTask -TaskName 'DC Blacklist Bot' -ErrorAction SilentlyContinue }
   Write-Host "$App draait weer op de pc. Zet de DNS ook terug naar 31.70.116.183 (en in Cloudflare weer de oranje wolk als die eerst aan stond)." -ForegroundColor Green
   Write-Host 'Let op: wat er in de tussentijd op de server is veranderd, staat niet op de pc.'
 }
 
 Write-Host 'Overzetten geladen. Gebruik:  Zet-Over <app>   of   Zet-Terug <app>' -ForegroundColor Green
-Write-Host 'Apps: donerspot dirkgiveaways tv dcblacklist prijzenbot robertmakkink phillar'
+Write-Host 'Apps: donerspot dirkgiveaways tv dcblacklist robertmakkink phillar'
