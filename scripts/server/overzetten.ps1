@@ -121,6 +121,57 @@ function global:RrmStop([string]$app, $def) {
   foreach ($p in $def.pm2) { RrmPm2 'stop' $p }
 }
 
+# Een hele map naar de server. Met tar gaat alles in een stroom (snel, ook bij duizenden bestanden) en blijven
+# de namen precies gelijk. Namen die op een punt of spatie eindigen kan Windows niet gewoon openen; die gaan
+# daarna los, via het \\?\-pad. Tot slot worden aantal en grootte op de pc en de server vergeleken.
+function global:RrmMapKopie([string]$van, [string]$doel) {
+  $van = (Get-Item -LiteralPath $van).FullName.TrimEnd('\')
+  $alle = @(Get-ChildItem -LiteralPath $van -Recurse -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer })
+  $los = @($alle | Where-Object { $_.Name -match '[. ]$' })
+  $bytes = [long]0; foreach ($f in $alle) { $bytes += $f.Length }
+  Write-Host ("  {0}: {1} bestanden, {2:N0} MB. Dit kan even duren." -f $van, $alle.Count, ($bytes / 1MB))
+  if (-not (RrmSsh "rm -rf '$doel' && mkdir -p '$doel'")) { return $false }
+
+  $tarExe = Join-Path $env:SystemRoot 'System32\tar.exe'
+  if (Test-Path -LiteralPath $tarExe) {
+    $bat = Join-Path $env:TEMP 'rrm-kopie.cmd'
+    # tar slaat namen die het niet kan openen over (melding, geen stop); die komen hieronder alsnog
+    $regel = '"' + $tarExe + '" -cf - -C "' + $van + '" . | ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new ' + $global:RrmServer + ' "tar -xf - --no-same-owner --warning=no-unknown-keyword -C ''' + $doel + '''"'
+    Set-Content -LiteralPath $bat -Value @('@echo off', $regel, 'exit /b %errorlevel%') -Encoding ASCII
+    & cmd.exe /c $bat
+    $code = $LASTEXITCODE
+    Remove-Item -LiteralPath $bat -Force -ErrorAction SilentlyContinue
+    if ($code -ne 0) { Write-Host "  tar naar de server mislukt (code $code)" -ForegroundColor Red; return $false }
+  } else {
+    # Geen tar (oud Windows): scp. Die meldt de rare namen als fout, maar kopieert de rest wel.
+    RrmSsh "rm -rf '$doel'" | Out-Null
+    & scp -r -q $van "$($global:RrmServer):$doel"
+  }
+
+  if ($los.Count -gt 0) { Write-Host "  $($los.Count) bestanden met een naam die op een punt of spatie eindigt, apart kopieren..." }
+  $tmp = Join-Path $env:TEMP 'rrm-los.bin'
+  foreach ($f in $los) {
+    $pad = $f.DirectoryName.TrimEnd('\') + '\' + $f.Name
+    $rel = $pad.Substring($van.Length + 1).Replace('\', '/')
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    & cmd.exe /c copy /b /y "\\?\$pad" $tmp | Out-Null
+    if (-not (Test-Path -LiteralPath $tmp)) { Write-Host "  kan niet lezen: $pad" -ForegroundColor Red; continue }
+    & scp -q $tmp "$($global:RrmServer):$doel/$rel"
+    if ($LASTEXITCODE -ne 0) { Write-Host "  niet gelukt: $rel" -ForegroundColor Red }
+  }
+  Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+
+  # Controle: evenveel bestanden en precies evenveel bytes?
+  $uit = & ssh -o BatchMode=yes $global:RrmServer "python3 -c 'import os,sys; t=[os.path.getsize(os.path.join(r,f)) for r,d,fs in os.walk(sys.argv[1]) for f in fs]; print(len(t), sum(t))' '$doel'"
+  $delen = @("$uit".Trim() -split '\s+')
+  if ($delen.Count -eq 2 -and [long]$delen[0] -eq $alle.Count -and [long]$delen[1] -eq $bytes) {
+    Write-Host ("  {0}  ->  {1}  (gecontroleerd: {2} bestanden, {3:N0} MB)" -f $van, $doel.Replace("$global:RrmMap/", ''), $alle.Count, ($bytes / 1MB))
+    return $true
+  }
+  Write-Host "  Controle klopt niet. Pc: $($alle.Count) bestanden, $bytes bytes. Server: $uit" -ForegroundColor Red
+  return $false
+}
+
 function global:RrmKopieer($item) {
   $doel = "$global:RrmMap/$($item.naar)"
   if (-not (Test-Path $item.van)) { Write-Host "  bestaat niet, overgeslagen: $($item.van)"; return $true }
@@ -134,9 +185,7 @@ function global:RrmKopieer($item) {
       if ($LASTEXITCODE -ne 0) { return $false }
     }
   } elseif ((Get-Item -LiteralPath $item.van).PSIsContainer) {
-    if (-not (RrmSsh "mkdir -p '$ouder' && rm -rf '$doel'")) { return $false }
-    & scp -r $item.van "$($global:RrmServer):$doel"
-    if ($LASTEXITCODE -ne 0) { return $false }
+    if (-not (RrmMapKopie $item.van $doel)) { return $false }
   } else {
     if (-not (RrmSsh "mkdir -p '$ouder'")) { return $false }
     & scp -q $item.van "$($global:RrmServer):$doel"
