@@ -45,8 +45,7 @@ function global:RrmApps {
         @{ van = "$db\data"; naar = 'data/dcblacklist/data' },
         @{ van = "$db\config"; naar = 'data/dcblacklist/config' }
       )
-      dns = @('Cloudflare, domein dcblacklist.com: records "dcblacklist.com" (@) en "www"',
-              'Cloudflare, domein rrmvisuals.nl: record "db" (de bot kan maar op een plek draaien)')
+      dns = @('Cloudflare, domein dcblacklist.com: record "dcblacklist.com" (@)')
     }
     'robertmakkink' = @{ pm2 = @(); taken = @(); env = $null; kopie = @(); dns = @('Strato, domein robertmakkink.nl: het A-record van robertmakkink.nl (www volgt vanzelf)') }
     'phillar' = @{ pm2 = @(); taken = @(); env = $null; kopie = @(); dns = @('Strato, domein phillar.nl: het A-record van phillar.nl (www volgt vanzelf)') }
