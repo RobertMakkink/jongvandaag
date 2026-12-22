@@ -489,7 +489,7 @@ app.post("/redactie/passen/:id", onlyAdmin, async (req, res) => {
 app.get("/redactie/passen/:id/kaart", onlyAdmin, (req, res, next) => {
   const p = PAS.opId(req.params.id);
   if (!p || p.revoked_at) return next();
-  res.type("html").send(VP.kaartPagina(p, { drukker: req.query.drukker === "1", liggend: req.query.liggend === "1" }));
+  res.type("html").send(VP.kaartPagina(p, { drukker: req.query.drukker === "1", liggend: req.query.liggend === "1", stijl: req.query.stijl === "rustig" ? "rustig" : "zwart" }));
 });
 app.get("/redactie/passen/:id/foto.jpg", onlyAdmin, (req, res, next) => {
   const foto = PAS.fotoVan(req.params.id);

@@ -59,7 +59,7 @@ export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
   <section class="adm-card">
     <h2>Zo gebruik je de pas</h2>
     <ul class="small">
-      <li><b>Staand of liggend:</b> op de printpagina kies je of de pas staand wordt (voor aan een keycord) of liggend, zo groot als een bankpas.</li>
+      <li><b>Stijl en vorm:</b> op de printpagina kies je de zwarte of de rustige stijl, en of de pas staand wordt (voor aan een keycord) of liggend, zo groot als een bankpas. De zwarte pas kost thuis veel inkt; die laat je het mooist drukken.</li>
       <li><b>Printen:</b> klik op "Pas printen". Thuis print je voor- en achterkant naast elkaar op A4 (op ware grootte, 100%), knipt hem uit, vouwt hem dubbel en lamineert hem of stopt hem in een pashouder van 54 × 86 mm.</li>
       <li><b>Laten drukken:</b> kies "Voor de drukker". Dan krijg je elke kant als losse pagina met 2 mm afloop. Sla op als PDF en stuur die naar een drukkerij die plastic passen drukt.</li>
       <li><b>Kwijt of uit dienst?</b> Trek de pas in. Wie hem daarna scant, ziet dat hij niet meer geldig is.</li>
@@ -161,14 +161,115 @@ function achterkantLiggend(p) {
   </div></div>`;
 }
 
-export function kaartPagina(p, { drukker = false, liggend = false } = {}) {
+// ---------- Stijl "zwart" (ontwerp van de redactie): zwart met oranje vegen ----------
+// De vegen staan in een SVG van 1000 × 1000 die over de hele pas wordt uitgerekt.
+const VEGEN = {
+  liggend: { glans: "M150 1000Q520 640 1000 470L1000 560Q600 700 330 1000Z", rechts: "M695 0Q847 146 1000 393L1000 0Z", rechtsDonker: "M835 0Q920 90 1000 220L1000 0Z", links: "M0 656Q121 846 269 1000L0 1000Z", linksDonker: "M0 850Q50 935 120 1000L0 1000Z" },
+  staand: { glans: "M0 900Q450 640 1000 560L1000 620Q500 720 120 1000Z", rechts: "M500 0Q780 60 1000 200L1000 0Z", rechtsDonker: "M750 0Q890 30 1000 90L1000 0Z", links: "M0 880Q170 965 400 1000L0 1000Z", linksDonker: "M0 950Q70 985 180 1000L0 1000Z" },
+};
+function vegen(liggend, id) {
+  const v = VEGEN[liggend ? "liggend" : "staand"];
+  return raw(`<svg class="z-vegen" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><defs>
+<linearGradient id="${id}a" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#E8470F"/><stop offset="1" stop-color="#9C2E07"/></linearGradient>
+<linearGradient id="${id}b" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8470F"/><stop offset="1" stop-color="#9C2E07"/></linearGradient></defs>
+<path d="${v.glans}" fill="#fff" fill-opacity=".04"/><path d="${v.rechts}" fill="#FF4F1F"/><path d="${v.rechtsDonker}" fill="url(#${id}a)"/>
+<path d="${v.links}" fill="#FF4F1F"/><path d="${v.linksDonker}" fill="url(#${id}b)"/></svg>`);
+}
+/** Lettergrootte van de naam in de witte balk: lange namen worden kleiner. */
+const naamMaatZwart = (naam, liggend) => (liggend ? Math.min(4.4, Math.max(2.6, 78 / naam.length)) : Math.min(4.2, Math.max(2.5, 67 / naam.length))).toFixed(2);
+
+function voorkantZwart(p, fotoUrl, liggend) {
+  return html`<div class="kaart zwart ${liggend ? "liggend" : "staand"}">
+    ${vegen(liggend, "zv")}
+    <div class="z-kop">${logo("licht")}</div>
+    <div class="z-foto">${p.has_photo ? html`<img src="${fotoUrl}" alt="">` : html`<span>${initialen(p.name)}</span>`}</div>
+    <div class="z-lijn"></div>
+    <div class="z-info">
+      <p class="z-kicker">REDACTIEPAS</p>
+      <div class="z-naam" style="font-size:${naamMaatZwart(p.name, liggend)}mm">${p.name}</div>
+      <div class="z-rol"${p.role.length > 24 ? raw(' style="font-size:2.4mm"') : ""}>${p.role}</div>
+    </div>
+    <div class="z-velden"><span><small>Pasnummer</small><b>${PAS.pasNummer(p)}</b></span><span><small>Geldig t/m</small><b class="lime">${datumKort(p.valid_until)}</b></span></div>
+    <span class="z-jv" aria-hidden="true">jv</span>
+  </div>`;
+}
+
+function achterkantZwart(p, liggend) {
+  const host = PAS.siteHost();
+  return html`<div class="kaart zwart z-achter ${liggend ? "liggend" : "staand"}">
+    ${vegen(liggend, "za")}
+    <div class="z-kop">${logo("licht")}</div>
+    <div class="z-qr">${raw(PAS.qrSvg(PAS.controleUrl(p), { label: `Controleer deze pas op ${host}` }))}</div>
+    <div class="z-lijn"></div>
+    <div class="z-info">
+      <p class="z-kicker">PAS CONTROLEREN</p>
+      <p class="z-scan">Scan de QR-code</p>
+      <p class="z-of">of ga naar <b>${host}/pas</b> en vul in:</p>
+      <div class="z-codebalk">${PAS.mooieCode(p.code)}</div>
+      <p class="z-klein">Deze pas is persoonlijk en blijft eigendom van ${config.siteName}. Gevonden? ${config.contactEmail ? html`Mail naar ${config.contactEmail}` : html`Kijk op ${host}/colofon`}.</p>
+    </div>
+  </div>`;
+}
+
+const ZWART_CSS = `
+.zwart { background: radial-gradient(120% 90% at 75% 105%, #26232C 0%, #0E0D12 62%); color: #F3F0EA; text-align: left; }
+.z-vegen { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.zwart > :not(.z-vegen) { position: absolute; }
+.zwart .pas-logo .j { color: #F7F4EE; } .zwart .pas-logo .dot { border-color: #F7F4EE; }
+.z-foto { background: #E4E2E6; border: .7mm solid #fff; border-radius: 2.6mm; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.z-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.z-foto span { font: 800 8mm/1 "Bricolage", sans-serif; color: #8E8996; }
+.z-lijn { width: .6mm; background: #D4FF3A; border-radius: .3mm; }
+.z-kicker { margin: 0 0 1.4mm; font: 800 1.9mm/1 "Bricolage", sans-serif; letter-spacing: .24em; color: #D4FF3A; }
+.z-naam { background: #F7F4EE; color: #0E0D12; border-radius: 2mm; padding: 1.4mm 2.4mm; min-height: 7.2mm; display: flex; align-items: center; font-family: "Bricolage", sans-serif; font-weight: 800; line-height: 1.05; letter-spacing: -.02em; overflow-wrap: break-word; }
+.z-rol { display: inline-block; margin-top: 1.8mm; background: #FF4F1F; color: #fff; border-radius: 1.8mm; padding: 1.3mm 3.2mm; font: 700 2.9mm/1.15 "Inter", sans-serif; max-width: 100%; }
+.z-velden { display: flex; gap: 6mm; }
+.z-velden small { display: block; font-size: 1.45mm; color: #8E8996; text-transform: uppercase; letter-spacing: .1em; margin-bottom: .5mm; }
+.z-velden b { font-size: 2.4mm; color: #fff; } .z-velden b.lime { color: #D4FF3A; }
+.z-jv { font: 800 13mm/1 "Bricolage", sans-serif; letter-spacing: -.05em; color: #2C2933; transform: skewX(-12deg); }
+.z-qr { background: #fff; border: .7mm solid #fff; border-radius: 2.6mm; overflow: hidden; }
+.z-qr svg { width: 100%; height: 100%; display: block; }
+.z-scan { margin: 0; font: 800 3.4mm/1.15 "Bricolage", sans-serif; color: #fff; }
+.z-of { margin: 1.2mm 0 0; font-size: 2.1mm; line-height: 1.3; color: #D6D2DC; }
+.z-codebalk { display: inline-block; margin-top: 1.4mm; background: #F7F4EE; color: #0E0D12; border-radius: 1.8mm; padding: 1.3mm 3mm; font: 800 4mm/1 ui-monospace, "SFMono-Regular", Menlo, monospace; letter-spacing: .08em; }
+.z-klein { margin: 2.6mm 0 0; font-size: 1.55mm; line-height: 1.35; color: #8E8996; }
+/* liggend 85,6 × 54 mm */
+.zwart.liggend .z-kop { left: calc(var(--b) + 4.8mm); top: calc(var(--b) + 4mm); }
+.zwart.liggend .pas-logo { font-size: 8mm; } .zwart.liggend .pas-logo .dot { width: 3mm; height: 3mm; border-width: .55mm; transform: translateY(-3.9mm); margin-left: .8mm; }
+.zwart.liggend .z-foto { left: calc(var(--b) + 4.8mm); top: calc(var(--b) + 18.4mm); width: 22mm; height: 29.4mm; }
+.zwart.liggend .z-lijn { left: calc(var(--b) + 29.4mm); top: calc(var(--b) + 21mm); height: 21mm; }
+.zwart.liggend .z-info { left: calc(var(--b) + 31.2mm); right: calc(var(--b) + 4.6mm); top: calc(var(--b) + 21mm); }
+.zwart.liggend .z-rol { min-width: 38mm; }
+.zwart.liggend .z-velden { left: calc(var(--b) + 31.2mm); bottom: calc(var(--b) + 5mm); }
+.zwart.liggend .z-jv { right: calc(var(--b) + 4.4mm); bottom: calc(var(--b) + 1.6mm); }
+.z-achter.liggend .pas-logo { font-size: 5.4mm; } .z-achter.liggend .pas-logo .dot { width: 2.1mm; height: 2.1mm; border-width: .45mm; transform: translateY(-2.6mm); margin-left: .6mm; }
+.z-achter.liggend .z-qr { left: calc(var(--b) + 4.8mm); top: calc(var(--b) + 14mm); width: 28mm; height: 28mm; }
+.z-achter.liggend .z-lijn { left: calc(var(--b) + 35.4mm); top: calc(var(--b) + 15mm); height: 26mm; }
+.z-achter.liggend .z-info { left: calc(var(--b) + 37.4mm); right: calc(var(--b) + 4.6mm); top: calc(var(--b) + 15mm); }
+/* staand 54 × 85,6 mm */
+.zwart.staand .z-kop { left: calc(var(--b) + 4.4mm); top: calc(var(--b) + 5mm); }
+.zwart.staand .pas-logo { font-size: 6.4mm; } .zwart.staand .pas-logo .dot { width: 2.4mm; height: 2.4mm; border-width: .45mm; transform: translateY(-3.1mm); margin-left: .6mm; }
+.zwart.staand .z-foto { left: calc(var(--b) + 4.4mm); top: calc(var(--b) + 16.5mm); width: 24mm; height: 32mm; }
+.zwart.staand .z-velden { left: calc(var(--b) + 31.6mm); bottom: calc(var(--b) + 37.1mm); flex-direction: column; gap: 1.6mm; }
+.zwart.staand .z-lijn { left: calc(var(--b) + 4.4mm); top: calc(var(--b) + 52.5mm); height: 18mm; }
+.zwart.staand .z-info { left: calc(var(--b) + 6.6mm); right: calc(var(--b) + 4.4mm); top: calc(var(--b) + 52.5mm); }
+.zwart.staand .z-rol { min-width: 30mm; }
+.zwart.staand .z-jv { right: calc(var(--b) + 4mm); bottom: calc(var(--b) + 3mm); font-size: 11mm; }
+.z-achter.staand .pas-logo { font-size: 5.4mm; } .z-achter.staand .pas-logo .dot { width: 2.1mm; height: 2.1mm; border-width: .45mm; transform: translateY(-2.6mm); margin-left: .6mm; }
+.z-achter.staand .z-qr { left: calc(var(--b) + 12mm); top: calc(var(--b) + 14mm); width: 30mm; height: 30mm; }
+.z-achter.staand .z-lijn { left: calc(var(--b) + 4.4mm); top: calc(var(--b) + 48.5mm); height: 20mm; }
+.z-achter.staand .z-info { left: calc(var(--b) + 6.6mm); right: calc(var(--b) + 4.4mm); top: calc(var(--b) + 48.5mm); }
+`;
+
+export function kaartPagina(p, { drukker = false, liggend = false, stijl = "zwart" } = {}) {
   const fotoUrl = `/redactie/passen/${p.id}/foto.jpg`;
   const b = drukker ? 2 : 0; // afloop in mm
   const [W, H] = liggend ? [85.6, 54] : [54, 85.6];
   const mm = (x) => String(x).replace(".", ",");
-  const link = (o) => { const q = new URLSearchParams(); if (o.liggend) q.set("liggend", "1"); if (o.drukker) q.set("drukker", "1"); return `?${q}`; };
-  const voor = liggend ? voorkantLiggend(p, fotoUrl) : voorkant(p, fotoUrl);
-  const achter = liggend ? achterkantLiggend(p) : achterkant(p);
+  const rustig = stijl === "rustig";
+  const link = (o) => { const q = new URLSearchParams(); if (o.liggend) q.set("liggend", "1"); if (o.drukker) q.set("drukker", "1"); if (o.rustig) q.set("stijl", "rustig"); return `?${q}`; };
+  const voor = !rustig ? voorkantZwart(p, fotoUrl, liggend) : liggend ? voorkantLiggend(p, fotoUrl) : voorkant(p, fotoUrl);
+  const achter = !rustig ? achterkantZwart(p, liggend) : liggend ? achterkantLiggend(p) : achterkant(p);
   const zoom = !liggend ? 1.7 : drukker ? 1.5 : 1.25;
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redactiepas ${p.name} | ${config.siteName}</title><meta name="robots" content="noindex,nofollow">
@@ -232,6 +333,7 @@ body { margin: 0; font-family: "Inter", system-ui, sans-serif; background: #E9E4
 .liggend .k-of { margin: 1.2mm 0 0; font-size: 2.05mm; }
 .liggend .k-code { margin: 1.4mm 0 0; font-size: 4mm; }
 .liggend .k-klein { position: static; margin-top: auto; font-size: 1.6mm; }
+${raw(ZWART_CSS)}
 @media print {
   body { background: #fff; }
   .balk { display: none; }
@@ -241,8 +343,9 @@ body { margin: 0; font-family: "Inter", system-ui, sans-serif; background: #E9E4
 </style></head><body>
 <div class="balk">
   <button type="button" onclick="window.print()">🖨️ Printen of opslaan als PDF</button>
-  <span class="groep"><span>Vorm:</span><a href="${link({ drukker, liggend: false })}" class="${liggend ? "" : "aan"}">Staand</a><a href="${link({ drukker, liggend: true })}" class="${liggend ? "aan" : ""}">Liggend (bankpas)</a></span>
-  <span class="groep"><span>Printen:</span><a href="${link({ liggend, drukker: false })}" class="${drukker ? "" : "aan"}">Thuis (A4)</a><a href="${link({ liggend, drukker: true })}" class="${drukker ? "aan" : ""}">Voor de drukker</a></span>
+  <span class="groep"><span>Stijl:</span><a href="${link({ drukker, liggend, rustig: false })}" class="${rustig ? "" : "aan"}">Zwart</a><a href="${link({ drukker, liggend, rustig: true })}" class="${rustig ? "aan" : ""}">Rustig</a></span>
+  <span class="groep"><span>Vorm:</span><a href="${link({ drukker, rustig, liggend: false })}" class="${liggend ? "" : "aan"}">Staand</a><a href="${link({ drukker, rustig, liggend: true })}" class="${liggend ? "aan" : ""}">Liggend (bankpas)</a></span>
+  <span class="groep"><span>Printen:</span><a href="${link({ liggend, rustig, drukker: false })}" class="${drukker ? "" : "aan"}">Thuis (A4)</a><a href="${link({ liggend, rustig, drukker: true })}" class="${drukker ? "aan" : ""}">Voor de drukker</a></span>
   <a href="/redactie/passen">← Terug</a>
   <p>${drukker
     ? `Elke kant komt op een eigen pagina van ${mm(W + 2 * b)} × ${mm(H + 2 * b)} mm (${mm(W)} × ${mm(H)} mm plus 2 mm afloop rondom). Kies bij printen 'Opslaan als PDF' en stuur die PDF naar de drukkerij.`
