@@ -16,6 +16,7 @@ Een achtergrondproces haalt nieuw nieuws op uit 17 open bronnen, de snelste elke
 | **Rubrieken** | 112, Binnenland, Politiek, Geld & werk, Wonen, School, Gezondheid, OV & verkeer, Klimaat, Tech, Sport en Cultuur |
 | **Tip de redactie** | Een formulier waarmee jongeren zelf nieuws kunnen insturen ("door jongeren") |
 | **Redactiescherm** `/redactie` | Artikelen nalezen, aanpassen en goedkeuren, ook op je telefoon. Hier zie je ook de tips en de status van de site |
+| **Redactiepassen** `/redactie/passen` | Beheerders maken een pas met foto en QR-code om te printen. De QR-code wijst naar `/pas/<code>`, waar iedereen ziet of de pas geldig, verlopen of ingetrokken is |
 | **SEO** | Een sitemap, een Google News-sitemap, gestructureerde data voor nieuwsartikelen, RSS en nette URL's. Lege plaatspagina's krijgen `noindex` |
 | **Privacy** | Geen cookies en geen trackers. Lettertypes en foto's komen van je eigen server |
 | **Licht/donker** | Volgt de instelling van de telefoon, met een knop om te wisselen |

@@ -547,6 +547,7 @@ export function colofon() {
       ${row("KvK", config.kvk)}
       ${config.contactEmail ? html`<tr><th scope="row">Contact</th><td><a href="mailto:${config.contactEmail}">${config.contactEmail}</a></td></tr>` : ""}
       <tr><th scope="row">Tips</th><td><a href="/tip">Tip de redactie</a></td></tr>
+      <tr><th scope="row">Redactiepas</th><td><a href="/pas">Controleer een redactiepas</a></td></tr>
     </table></div>
     <h2>Verantwoordelijkheid</h2>
     <p>${review
@@ -574,6 +575,8 @@ export function privacy() {
     <p>Stuur je een tip, dan bewaren we wat je invult (bericht, plaats en eventueel naam en contactgegevens) alleen om je tip te behandelen. Je kunt vragen om je gegevens te laten verwijderen via de tippagina${config.contactEmail ? html` of ${config.contactEmail}` : ""}.</p>
     <h2>Statistieken</h2>
     <p>We tellen hoeveel mensen de site bezoeken, hoe laat, welke artikelen het meest gelezen worden, via welke site je binnenkwam (bv. Google) en wat voor apparaat je gebruikt (telefoon of computer). Dat doen we zonder cookies en zonder je te volgen: om bezoekers te tellen gebruiken we een code die elke dag verandert, zodat we je niet van dag tot dag kunnen herkennen. In de statistieken staat geen IP-adres.</p>
+    <h2>Redactiepassen</h2>
+    <p>Medewerkers van ${config.siteName} kunnen een redactiepas krijgen. Daarvoor bewaren we hun naam, functie, pasfoto en hoe lang de pas geldig is. Met de code op de pas kan iedereen controleren of de pas echt is; zonder die code zijn de gegevens niet te zien. Trekken we een pas in, dan wissen we de pasfoto meteen.</p>
     <h2>Beveiliging</h2>
     <p>Om de site te beschermen tegen misbruik (zoals spam, hackpogingen of overbelasting) houdt de server een logboek bij met IP-adres, tijdstip, opgevraagde pagina en browser. Dit logboek wordt na 7 dagen automatisch gewist. Bij misbruik kunnen we een IP-adres of apparaat (tijdelijk) blokkeren. De grondslag hiervoor is ons gerechtvaardigd belang: een veilige, bereikbare site.</p>
   </div>`;

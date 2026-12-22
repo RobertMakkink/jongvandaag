@@ -208,3 +208,23 @@ body.admin { background: var(--bg); }
 .radar-ai { margin: 6px 0; padding: 6px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; background: var(--bg-2); }
 .radar-ai.ai-klaar { background: #DDF5E3; color: #0B3D1A; }
 .radar-ai.ai-geen-bron, .radar-ai.ai-fout { background: #FFF3C4; color: #4A3B00; }
+/* Redactiepassen */
+.pas-fotoveld { display: flex; gap: 12px; align-items: flex-end; }
+.pas-fotoveld label { flex: 1; min-width: 0; }
+.pas-nieuw .form-2 > *, .pas-fotoveld { min-width: 0; }
+.pas-fotoveld input[type=file] { width: 100%; min-width: 0; }
+.pas-fotoveld input[type=file] { padding: 9px 10px; }
+.pas-preview[hidden] { display: none; }
+.pas-preview { width: 90px; height: 120px; object-fit: cover; border: 2px solid var(--line); border-radius: 8px; flex: none; }
+.pas-thumb { width: 36px; height: 48px; object-fit: cover; border: 2px solid var(--line); border-radius: 6px; display: block; }
+.pas-thumb-leeg { display: flex; align-items: center; justify-content: center; background: var(--soft-line); font-weight: 800; font-size: 13px; }
+.pas-chip { display: inline-block; font-size: 12px; font-weight: 800; padding: 2px 9px; border-radius: 999px; border: 2px solid var(--line); }
+.pas-chip-ok { background: var(--lime); color: #141218; }
+.pas-chip-warn { background: #FFE8A3; color: #4A3500; }
+.pas-chip-bad { background: #FFE1D9; color: #5A1200; }
+.pas-tabel td { vertical-align: middle; }
+.pas-tabel td.mono, .pas-tabel td.nowrap { white-space: nowrap; word-break: normal; }
+.pas-tabel .sec-actions { white-space: normal; min-width: 220px; }
+.pas-wijzig { gap: 10px; margin-top: 8px; min-width: 280px; white-space: normal; }
+.pas-wijzig .pas-fotoveld { flex-direction: column; align-items: stretch; }
+.pas-wijzig .pas-preview { width: 60px; height: 80px; }

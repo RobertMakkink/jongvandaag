@@ -23,11 +23,16 @@ import * as P2K from "./p2000.js";
 import { onSevereIncident, onIncidentUpdate } from "./breaking.js";
 import * as U from "./users.js";
 import * as LIVE from "./live.js";
+import * as PAS from "./passen.js";
+import * as VP from "./views/passen.js";
 
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
-app.use(express.urlencoded({ extended: false, limit: "200kb" }));
+// Formulieren; alleen bij de redactiepassen mag er een pasfoto mee (groter)
+const smallForm = express.urlencoded({ extended: false, limit: "200kb" });
+const photoForm = express.urlencoded({ extended: false, limit: "4mb" });
+app.use((req, res, next) => (req.path.startsWith("/redactie/passen") ? photoForm : smallForm)(req, res, next));
 
 // Beveiligingsheaders
 app.use((req, res, next) => {
@@ -203,6 +208,26 @@ app.get("/privacy", (req, res) => send(res, V.privacy(), 200, 600));
 app.get("/colofon", (req, res) => send(res, V.colofon(), 200, 600));
 app.get("/archief", (req, res) => send(res, V.archive(pageNum(req)), 200, 300));
 
+// Redactiepas controleren (de QR-code op de pas wijst hierheen)
+app.get("/pas", (req, res) => {
+  if (req.query.code === undefined) return send(res, VP.controleStart(), 200, 600);
+  const typed = String(req.query.code).toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 20);
+  if (!typed) return send(res, VP.controleStart({ fout: "Vul de code in die op de achterkant van de pas staat." }), 200, 0);
+  res.redirect(303, `/pas/${typed.toLowerCase()}`);
+});
+app.get("/pas/:code", (req, res) => {
+  const p = PAS.opCode(req.params.code);
+  const status = PAS.statusVan(p);
+  const code = String(req.params.code).toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 20);
+  res.status(p ? 200 : 404).set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }).type("html").send(VP.controleUitslag(p, { status, code }));
+});
+app.get("/pas/:code/foto.jpg", (req, res, next) => {
+  const p = PAS.opCode(req.params.code);
+  const foto = PAS.statusVan(p) === "geldig" && PAS.fotoVan(p.id);
+  if (!foto) return next();
+  res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }).type("jpeg").send(foto);
+});
+
 // Tips (door jongeren)
 const tipLimiter = new Map();
 app.get("/tip", (req, res) => send(res, V.tipPage({ values: { place: req.query.plaats || "", over: req.query.over || "" } }), 200, 0));
@@ -264,7 +289,7 @@ app.get("/:slug/feed.xml", (req, res, next) => {
 });
 
 // SEO
-app.get("/robots.txt", (req, res) => res.type("text").send(`User-agent: *\nAllow: /\nDisallow: /redactie\nDisallow: /zoeken\nDisallow: /api/\n\nSitemap: ${config.siteUrl}/sitemap.xml\nSitemap: ${config.siteUrl}/sitemap-news.xml\n`));
+app.get("/robots.txt", (req, res) => res.type("text").send(`User-agent: *\nAllow: /\nDisallow: /redactie\nDisallow: /zoeken\nDisallow: /api/\nDisallow: /pas/\n\nSitemap: ${config.siteUrl}/sitemap.xml\nSitemap: ${config.siteUrl}/sitemap-news.xml\n`));
 const xml = (res, body, maxAge = 600) => res.set("Cache-Control", `public, max-age=${maxAge}`).type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>${body}`);
 const urlTag = (loc, lastmod = null, extra = "") => `<url><loc>${esc(loc)}</loc>${lastmod ? `<lastmod>${esc(lastmod)}</lastmod>` : ""}${extra}</url>`;
 // Overzicht van alle sitemaps
@@ -412,6 +437,64 @@ app.post("/redactie/account", (req, res) => {
   if (req.body.password !== req.body.password2) return res.redirect(303, `/redactie/account?msg=${encodeURIComponent("De twee nieuwe wachtwoorden zijn niet hetzelfde.")}`);
   const err = U.setPassword(req.editor, req.body.password);
   res.redirect(303, `/redactie/account?msg=${encodeURIComponent(err || "Wachtwoord gewijzigd. Je browser vraagt zo opnieuw om in te loggen.")}`);
+});
+
+// ---------- Redactie: redactiepassen (alleen beheerders) ----------
+app.get("/redactie/passen", onlyAdmin, (req, res) => sendAdmin(req, res, VP.beheer({ passen: PAS.lijst(), msg: String(req.query.msg || "") })));
+app.post("/redactie/passen/nieuw", onlyAdmin, async (req, res) => {
+  const b = req.body;
+  const invoer = { name: b.name, role: b.role, validUntil: b.validUntil };
+  const terug = (fout) => sendAdmin(req, res.status(400), VP.beheer({ passen: PAS.lijst(), fout, invoer }));
+  let foto = null;
+  if (b.photo) {
+    const f = await PAS.verwerkFoto(b.photo);
+    if (f.fout) return terug(f.fout);
+    foto = f.foto;
+  }
+  const r = PAS.maak(invoer, { foto, door: req.editor });
+  if (r.fout) return terug(r.fout);
+  console.log(`passen: ${req.editor} maakt pas ${PAS.pasNummer(r.pas)} voor ${r.pas.name}`);
+  res.redirect(303, `/redactie/passen?msg=${encodeURIComponent(`Pas ${PAS.pasNummer(r.pas)} voor ${r.pas.name} gemaakt. Klik op "Pas printen" om hem te printen.`)}`);
+});
+app.post("/redactie/passen/:id", onlyAdmin, async (req, res) => {
+  const p = PAS.opId(req.params.id);
+  if (!p) return res.redirect(303, "/redactie/passen");
+  const b = req.body;
+  const klaar = (msg) => res.redirect(303, `/redactie/passen?msg=${encodeURIComponent(msg)}`);
+  const fout = (f) => sendAdmin(req, res.status(400), VP.beheer({ passen: PAS.lijst(), fout: `${p.name}: ${f}` }));
+  if (b.action === "wijzig") {
+    let foto = null;
+    if (b.photo) {
+      const f = await PAS.verwerkFoto(b.photo);
+      if (f.fout) return fout(f.fout);
+      foto = f.foto;
+    }
+    const r = PAS.wijzig(p.id, { name: b.name, role: b.role, validUntil: b.validUntil }, { foto });
+    if (r.fout) return fout(r.fout);
+    console.log(`passen: ${req.editor} wijzigt pas ${PAS.pasNummer(p)}`);
+    return klaar(`Pas ${PAS.pasNummer(p)} opgeslagen.`);
+  }
+  if (b.action === "intrekken") {
+    PAS.trekIn(p.id, { door: req.editor, reden: b.reden });
+    console.log(`passen: ${req.editor} trekt pas ${PAS.pasNummer(p)} in`);
+    return klaar(`Pas ${PAS.pasNummer(p)} van ${p.name} is ingetrokken. Wie hem scant, ziet nu dat hij niet meer geldig is.`);
+  }
+  if (b.action === "verwijder") {
+    PAS.verwijder(p.id);
+    console.log(`passen: ${req.editor} verwijdert pas ${PAS.pasNummer(p)}`);
+    return klaar(`Pas ${PAS.pasNummer(p)} van ${p.name} is verwijderd.`);
+  }
+  res.redirect(303, "/redactie/passen");
+});
+app.get("/redactie/passen/:id/kaart", onlyAdmin, (req, res, next) => {
+  const p = PAS.opId(req.params.id);
+  if (!p || p.revoked_at) return next();
+  res.type("html").send(VP.kaartPagina(p, { drukker: req.query.drukker === "1" }));
+});
+app.get("/redactie/passen/:id/foto.jpg", onlyAdmin, (req, res, next) => {
+  const foto = PAS.fotoVan(req.params.id);
+  if (!foto) return next();
+  res.type("jpeg").send(foto);
 });
 
 // ---------- Redactie: nieuwsradar ----------

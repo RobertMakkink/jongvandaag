@@ -43,7 +43,7 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
     <a href="/redactie/statistieken" class="${active === "stats" ? "on" : ""}">📊 Bezoekers</a>
     <a href="/redactie/beveiliging" class="${active === "security" ? "on" : ""}">🛡️ Beveiliging</a>
     <a href="/redactie/status" class="${active === "status" ? "on" : ""}">Status</a>
-    ${viewer.role === "beheerder" ? html`<a href="/redactie/gebruikers" class="${active === "users" ? "on" : ""}">👥 Gebruikers</a>` : ""}
+    ${viewer.role === "beheerder" ? html`<a href="/redactie/gebruikers" class="${active === "users" ? "on" : ""}">👥 Gebruikers</a><a href="/redactie/passen" class="${active === "passen" ? "on" : ""}">🪪 Passen</a>` : ""}
     <a href="/redactie/account" class="${active === "account" ? "on" : ""}">👤 ${viewer.name || "Account"}</a>
     <a href="/" target="_blank">Site ↗</a>
   </nav>
