@@ -73,7 +73,8 @@ function aiSection(ai) {
     : html`<p class="muted">Nog niets geteld (tellen begint na deze update).</p>`;
   return html`<section class="adm-card" id="ai-kosten">
     <h2>🤖 AI-kosten</h2>
-    <p class="muted small">Geschat met de prijzen van Anthropic (in dollars). De echte rekening staat in console.anthropic.com.${ai.budget ? ` Dagbudget: €${ai.budget.toLocaleString("nl-NL")} (vandaag ${Math.min(100, Math.round((ai.today.usd / ai.budget) * 100))}% gebruikt).` : ""}</p>
+    <p class="muted small">Geschat met de prijzen van Anthropic (in dollars). De echte rekening staat in console.anthropic.com.</p>
+    ${ai.budgetState ? (() => { const b = ai.budgetState, eur = (x) => `€${x.toFixed(2).replace(".", ",")}`, pct = Math.min(100, Math.round((b.maand / b.maandBudget) * 100)); return html`<div class="budget-balk"><p><b>Deze maand ${eur(b.maand)} van ${eur(b.maandBudget)}</b> (${pct}%) · vandaag ${eur(b.vandaag)} van ${eur(b.dagLimiet)} · nog ${b.dagenOver} ${b.dagenOver === 1 ? "dag" : "dagen"} deze maand</p><div class="budget-meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Maandbudget gebruikt"><span style="width:${pct}%"></span></div><p class="muted small">Harde grens: de AI stopt voordat de ${eur(b.maandBudget)} bereikt is. Wat er over is, wordt eerlijk verdeeld over de dagen die nog komen.</p></div>`; })() : ""}
     <div class="stat-tiles">
       ${tile("Vandaag", usd(ai.today.usd), `${n(ai.today.calls)} keer AI · ${n(ai.today.searches)} zoekopdrachten`)}
       ${tile("Gisteren", usd(ai.yesterday.usd), `${mtok(ai.yesterday.tin)} tokens in, ${mtok(ai.yesterday.tout)} uit`)}

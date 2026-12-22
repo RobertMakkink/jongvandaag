@@ -349,7 +349,9 @@ Het aantal artikelen kan nooit hoger zijn dan wat de bronnen aanleveren: ongevee
 
 Je kiest het model voor het schrijven met `AI_MODEL` in `.env`. Is het dagbudget op, dan gaan de belangrijkste berichten voor (P2000, nieuws op meerdere sites, daarna het nieuwste).
 
-**Dagbudget**: de AI geeft nooit meer uit dan `AI_DAGBUDGET` euro per dag (standaard 2). We rekenen voorzichtig met 1 dollar = 1 euro, dus de echte rekening blijft er altijd iets onder. Verdeling:
+**Maandbudget**: de AI geeft nooit meer uit dan `AI_MAANDBUDGET` euro per kalendermaand (standaard 50). Dat is een harde grens voor alles: artikelen, radar, foto's, voorfilter, dubbel-check, archief, de scripts en de knoppen van de redactie. De AI stopt net vóór de grens (met een kleine marge voor aanvragen die nog bezig zijn). Je krijgt een melding bij 80% en als het op is. Wat er nog over is, wordt eerlijk verdeeld over de dagen die nog komen, zodat het geld niet halverwege de maand op is.
+
+**Dagbudget**: daarnaast geeft de AI nooit meer uit dan `AI_DAGBUDGET` euro per dag (standaard 2). We rekenen voorzichtig met 1 dollar = 1 euro, dus de echte rekening blijft er altijd iets onder. Verdeling:
 
 - Gewone artikelen stoppen bij 90% van het budget. De rest blijft in de rij en gaat de volgende dag verder (berichten ouder dan 48 uur vervallen).
 - De radar zoekt zelf officiële bronnen tot 50% van het budget, zodat er altijd genoeg overblijft voor gewone artikelen.
@@ -465,7 +467,8 @@ Heb je toestemming van een P2000-dienst om hun feed te gebruiken (sommige bieden
 |---|---|
 | `NS_API_KEY=` | Gratis sleutel van apiportal.ns.nl (product "Ns-App"): treinstoringen direct op de site |
 | `P2000_TOKEN=` | Geheime sleutel voor de eigen P2000-ontvanger |
-| `AI_DAGBUDGET=2` | Maximaal aan AI per dag, in euro (0 = geen grens) |
+| `AI_MAANDBUDGET=50` | Maximaal aan AI per kalendermaand, in euro (harde grens) |
+| `AI_DAGBUDGET=2` | Maximaal aan AI per dag, in euro (0 = alleen de maandgrens) |
 | `AI_NADENKEN=uit` | Nadenken vóór het schrijven uit (standaard, ongeveer de helft goedkoper) of `aan` |
 | `AI_MODEL_KORT=claude-haiku-5-5` | Model voor korte automatische meldingen (P2000, NS, NL-Alert, aardbevingen) |
 | `RADAR_MODEL=` | Model voor het zoeken naar officiële bronnen (standaard `claude-haiku-5-5`; het artikel zelf schrijft `AI_MODEL`) |

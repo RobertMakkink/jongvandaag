@@ -246,3 +246,8 @@ body.admin { background: var(--bg); }
 .pas-nfc { margin-top: 8px; min-width: 260px; white-space: normal; }
 .pas-nfc input { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 8px; }
 .pas-nfc ol { margin: 8px 0 0; padding-left: 20px; }
+/* AI-maandbudget in Statistieken */
+.budget-balk { margin: 10px 0 4px; }
+.budget-balk p { margin: 0 0 6px; }
+.budget-meter { height: 12px; border: 2px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--card); }
+.budget-meter span { display: block; height: 100%; background: var(--accent); }

@@ -288,7 +288,7 @@ function budgetNotice() {
   if (getSetting("ai_budget_notice") === day) return;
   setSetting("ai_budget_notice", day);
   log(BUDGET_MSG);
-  notifyRedactie({ title: "AI-dagbudget op", message: `${BUDGET_MSG}. Nieuwe berichten blijven in de rij staan. Breaking nieuws en jullie eigen acties gaan door tot het hele budget op is.` }).catch(() => {});
+  notifyRedactie({ title: "AI-budget voor vandaag op", message: `${BUDGET_MSG}. Nieuwe berichten blijven in de rij staan. Breaking nieuws en jullie eigen acties gaan door tot het budget van vandaag helemaal op is.` }).catch(() => {});
 }
 
 /** Alles in één keer (voor `npm run worker:once` en tests). */
