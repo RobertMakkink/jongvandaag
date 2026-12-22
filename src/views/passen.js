@@ -59,6 +59,7 @@ export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
   <section class="adm-card">
     <h2>Zo gebruik je de pas</h2>
     <ul class="small">
+      <li><b>Staand of liggend:</b> op de printpagina kies je of de pas staand wordt (voor aan een keycord) of liggend, zo groot als een bankpas.</li>
       <li><b>Printen:</b> klik op "Pas printen". Thuis print je voor- en achterkant naast elkaar op A4 (op ware grootte, 100%), knipt hem uit, vouwt hem dubbel en lamineert hem of stopt hem in een pashouder van 54 × 86 mm.</li>
       <li><b>Laten drukken:</b> kies "Voor de drukker". Dan krijg je elke kant als losse pagina met 2 mm afloop. Sla op als PDF en stuur die naar een drukkerij die plastic passen drukt.</li>
       <li><b>Kwijt of uit dienst?</b> Trek de pas in. Wie hem daarna scant, ziet dat hij niet meer geldig is.</li>
@@ -129,28 +130,66 @@ function achterkant(p) {
   </div>`;
 }
 
-export function kaartPagina(p, { drukker = false } = {}) {
+// Liggend, zoals een bankpas (85,6 × 54 mm)
+function naamMaatLiggend(naam) {
+  const n = naam.length;
+  return n <= 16 ? 4.6 : n <= 22 ? 4 : n <= 28 ? 3.4 : 3;
+}
+
+function voorkantLiggend(p, fotoUrl) {
+  return html`<div class="kaart voor liggend">
+    <div class="l-kop">${logo()}<span class="l-label">REDACTIEPAS</span></div>
+    <div class="l-midden">
+      <div class="k-foto">${p.has_photo ? html`<img src="${fotoUrl}" alt="">` : html`<span>${initialen(p.name)}</span>`}</div>
+      <div><div class="k-naam" style="font-size:${naamMaatLiggend(p.name)}mm">${p.name}</div><div class="k-rol">${p.role}</div></div>
+    </div>
+    <div class="k-voet"><span><small>Pasnummer</small><b>${PAS.pasNummer(p)}</b></span><span><small>Geldig t/m</small><b>${datumKort(p.valid_until)}</b></span></div>
+  </div>`;
+}
+
+function achterkantLiggend(p) {
+  const host = PAS.siteHost();
+  return html`<div class="kaart achter liggend"><div class="l-achter">
+    <div class="k-qr">${raw(PAS.qrSvg(PAS.controleUrl(p), { label: `Controleer deze pas op ${host}` }))}</div>
+    <div class="l-tekst">
+      ${logo("licht")}
+      <p class="k-scan">Scan om deze pas te controleren</p>
+      <p class="k-of">of ga naar <b>${host}/pas</b> en vul in:</p>
+      <p class="k-code">${PAS.mooieCode(p.code)}</p>
+      <p class="k-klein">Deze pas is persoonlijk en blijft eigendom van ${config.siteName}. Gevonden? ${config.contactEmail ? html`Mail naar ${config.contactEmail}` : html`Kijk op ${host}/colofon`}.</p>
+    </div>
+  </div></div>`;
+}
+
+export function kaartPagina(p, { drukker = false, liggend = false } = {}) {
   const fotoUrl = `/redactie/passen/${p.id}/foto.jpg`;
   const b = drukker ? 2 : 0; // afloop in mm
+  const [W, H] = liggend ? [85.6, 54] : [54, 85.6];
+  const mm = (x) => String(x).replace(".", ",");
+  const link = (o) => { const q = new URLSearchParams(); if (o.liggend) q.set("liggend", "1"); if (o.drukker) q.set("drukker", "1"); return `?${q}`; };
+  const voor = liggend ? voorkantLiggend(p, fotoUrl) : voorkant(p, fotoUrl);
+  const achter = liggend ? achterkantLiggend(p) : achterkant(p);
+  const zoom = !liggend ? 1.7 : drukker ? 1.5 : 1.25;
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redactiepas ${p.name} | ${config.siteName}</title><meta name="robots" content="noindex,nofollow">
 <style>
 @font-face { font-family: "Bricolage"; src: url("/static/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
 @font-face { font-family: "Inter"; src: url("/static/fonts/inter.woff2") format("woff2"); font-weight: 100 900; }
-${raw(drukker ? `@page { size: ${54 + 2 * b}mm ${85.6 + 2 * b}mm; margin: 0; }` : "@page { size: A4; margin: 15mm; }")}
+${raw(drukker ? `@page { size: ${W + 2 * b}mm ${H + 2 * b}mm; margin: 0; }` : "@page { size: A4; margin: 15mm; }")}
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; font-family: "Inter", system-ui, sans-serif; background: #E9E4DA; color: #141218; }
 .balk { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 18px; background: #fff; border-bottom: 2px solid #141218; font-size: 15px; }
 .balk a, .balk button { font: 700 15px/1 "Inter", sans-serif; padding: 10px 16px; border-radius: 999px; border: 2px solid #141218; background: #fff; color: #141218; text-decoration: none; cursor: pointer; }
 .balk .aan { background: #141218; color: #fff; }
+.balk .groep { display: inline-flex; gap: 6px; align-items: center; } .balk .groep span { font-weight: 700; color: #6A6673; margin-right: 2px; }
 .balk button { background: #FF4F1F; color: #fff; }
 .balk p { flex-basis: 100%; margin: 4px 0 0; color: #3A3742; }
-.vel { display: flex; justify-content: center; gap: ${drukker ? 12 : 0}mm; padding: 14mm 0; zoom: 1.7; }
+.vel { display: flex; justify-content: center; gap: ${drukker ? 12 : 0}mm; padding: 14mm 0; zoom: ${zoom}; }
 .paar { display: flex; position: relative; outline: .2mm solid #b9b3a8; }
 .paar::before, .paar::after { content: ""; position: absolute; left: 50%; width: 0; height: 4mm; border-left: .25mm dashed #8a8478; }
 .paar::before { top: -5mm; } .paar::after { bottom: -5mm; }
-.kaart { --b: ${b}mm; width: calc(54mm + 2 * var(--b)); height: calc(85.6mm + 2 * var(--b)); position: relative; overflow: hidden; text-align: center; ${raw(drukker ? "border-radius: 3mm;" : "")} }
+.kaart { --b: ${b}mm; width: calc(${W}mm + 2 * var(--b)); height: calc(${H}mm + 2 * var(--b)); position: relative; overflow: hidden; text-align: center; ${raw(drukker ? "border-radius: 3mm;" : "")} }
 .voor { background: #F7F4EE; }
 .achter { background: #141218; color: #F3F0EA; }
 .k-kop { padding-top: calc(var(--b) + 4mm); }
@@ -175,6 +214,24 @@ body { margin: 0; font-family: "Inter", system-ui, sans-serif; background: #E9E4
 .k-of { font-size: 2.2mm; line-height: 1.35; margin: 1.6mm 3mm 0; color: #D6D2DC; }
 .k-code { font: 800 4.4mm/1 ui-monospace, "SFMono-Regular", Menlo, monospace; letter-spacing: .08em; margin: 1.4mm 0 0; color: #D4FF3A; }
 .k-klein { position: absolute; left: calc(var(--b) + 4mm); right: calc(var(--b) + 4mm); bottom: calc(var(--b) + 3mm); margin: 0; font-size: 1.75mm; line-height: 1.35; color: #9C97A6; }
+/* liggend (bankpas) */
+.liggend { text-align: left; }
+.l-kop { display: flex; justify-content: space-between; align-items: center; padding: calc(var(--b) + 3.6mm) calc(var(--b) + 4mm) 0; }
+.liggend .pas-logo { font-size: 5.2mm; } .liggend .pas-logo .dot { width: 2mm; height: 2mm; transform: translateY(-2.5mm); }
+.l-label { background: #FF4F1F; color: #fff; font: 800 2.2mm/1 "Bricolage", sans-serif; letter-spacing: .22em; padding: 1.2mm 1.8mm 1.2mm calc(1.8mm + .22em); border-radius: 999px; border: .35mm solid #141218; }
+.l-midden { display: flex; align-items: center; gap: 4.5mm; padding: 2.4mm calc(var(--b) + 4mm) 0; }
+.liggend .k-foto { width: 20mm; height: 26.6mm; margin: 0; flex: none; box-shadow: .8mm .8mm 0 #141218; }
+.liggend .k-foto span { font-size: 7.5mm; }
+.liggend .k-naam { margin: 0; }
+.liggend .k-rol { font-size: 2.7mm; }
+.l-achter { display: flex; align-items: stretch; gap: 4.5mm; height: 100%; padding: calc(var(--b) + 4mm); }
+.liggend .k-qr { width: 30mm; height: 30mm; margin: auto 0; flex: none; }
+.l-tekst { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; flex: 1; }
+.achter.liggend .pas-logo { font-size: 4mm; } .achter.liggend .pas-logo .dot { width: 1.6mm; height: 1.6mm; transform: translateY(-1.9mm); }
+.liggend .k-scan { margin: auto 0 0; font-size: 2.8mm; }
+.liggend .k-of { margin: 1.2mm 0 0; font-size: 2.05mm; }
+.liggend .k-code { margin: 1.4mm 0 0; font-size: 4mm; }
+.liggend .k-klein { position: static; margin-top: auto; font-size: 1.6mm; }
 @media print {
   body { background: #fff; }
   .balk { display: none; }
@@ -184,14 +241,14 @@ body { margin: 0; font-family: "Inter", system-ui, sans-serif; background: #E9E4
 </style></head><body>
 <div class="balk">
   <button type="button" onclick="window.print()">🖨️ Printen of opslaan als PDF</button>
-  <a href="?" class="${drukker ? "" : "aan"}">Thuis printen (A4)</a>
-  <a href="?drukker=1" class="${drukker ? "aan" : ""}">Voor de drukker</a>
+  <span class="groep"><span>Vorm:</span><a href="${link({ drukker, liggend: false })}" class="${liggend ? "" : "aan"}">Staand</a><a href="${link({ drukker, liggend: true })}" class="${liggend ? "aan" : ""}">Liggend (bankpas)</a></span>
+  <span class="groep"><span>Printen:</span><a href="${link({ liggend, drukker: false })}" class="${drukker ? "" : "aan"}">Thuis (A4)</a><a href="${link({ liggend, drukker: true })}" class="${drukker ? "aan" : ""}">Voor de drukker</a></span>
   <a href="/redactie/passen">← Terug</a>
   <p>${drukker
-    ? "Elke kant komt op een eigen pagina van 58 × 89,6 mm (54 × 85,6 mm plus 2 mm afloop rondom). Kies bij printen 'Opslaan als PDF' en stuur die PDF naar de drukkerij."
+    ? `Elke kant komt op een eigen pagina van ${mm(W + 2 * b)} × ${mm(H + 2 * b)} mm (${mm(W)} × ${mm(H)} mm plus 2 mm afloop rondom). Kies bij printen 'Opslaan als PDF' en stuur die PDF naar de drukkerij.`
     : "Print op ware grootte (100%, niet 'passend maken'). Knip langs de grijze rand, vouw dubbel bij de streepjes, plak op elkaar en lamineer hem of stop hem in een pashouder."}</p>
 </div>
-<div class="vel">${drukker ? html`${voorkant(p, fotoUrl)}${achterkant(p)}` : html`<div class="paar">${voorkant(p, fotoUrl)}${achterkant(p)}</div>`}</div>
+<div class="vel">${drukker ? html`${voor}${achter}` : html`<div class="paar">${voor}${achter}</div>`}</div>
 </body></html>`;
 }
 
