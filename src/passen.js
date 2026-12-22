@@ -24,6 +24,18 @@ CREATE TABLE IF NOT EXISTS passes (
 );
 `);
 
+// Pasnummer: willekeurig (JV-482731), zodat niemand aan het nummer kan zien hoeveel passen er zijn.
+// Oudere databases hebben deze kolom nog niet: toevoegen en de bestaande passen ook een nummer geven.
+if (!db.prepare("PRAGMA table_info(passes)").all().some((c) => c.name === "number")) db.exec("ALTER TABLE passes ADD COLUMN number TEXT");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_passes_number ON passes(number)");
+function nieuwNummer() {
+  for (;;) {
+    const n = `JV-${crypto.randomInt(100000, 1000000)}`;
+    if (!db.prepare("SELECT 1 FROM passes WHERE number = ?").get(n)) return n;
+  }
+}
+for (const { id } of db.prepare("SELECT id FROM passes WHERE number IS NULL").all()) db.prepare("UPDATE passes SET number = ? WHERE id = ?").run(nieuwNummer(), id);
+
 // Zonder tekens die op elkaar lijken (0/O, 1/I/L), zodat overtypen makkelijk is
 const ALFABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const CODE_LENGTE = 8;
@@ -39,7 +51,7 @@ export function normCode(s) {
 }
 /** Zo staat de code op de pas: K7QM-2XPA */
 export const mooieCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
-export const pasNummer = (p) => `JV-${String(p.id).padStart(4, "0")}`;
+export const pasNummer = (p) => p.number;
 export const controleUrl = (p) => `${config.siteUrl}/pas/${p.code.toLowerCase()}`;
 export const siteHost = () => { try { return new URL(config.siteUrl).host.replace(/^www\./, ""); } catch { return config.siteUrl; } };
 
@@ -51,7 +63,7 @@ export function statusVan(p, vandaag = nlDay()) {
   return "geldig";
 }
 
-const VELDEN = "id, code, name, role, valid_until, created_at, created_by, revoked_at, revoked_by, revoke_note, photo IS NOT NULL AS has_photo";
+const VELDEN = "id, code, number, name, role, valid_until, created_at, created_by, revoked_at, revoked_by, revoke_note, photo IS NOT NULL AS has_photo";
 export const lijst = () => db.prepare(`SELECT ${VELDEN} FROM passes ORDER BY revoked_at IS NOT NULL, valid_until < ?, name`).all(nlDay());
 export const opId = (id) => db.prepare(`SELECT ${VELDEN} FROM passes WHERE id = ?`).get(Number(id)) || null;
 export function opCode(code) {
@@ -107,8 +119,8 @@ export function maak(invoer, { foto = null, door = null } = {}) {
   for (let i = 0; i < 5; i++) {
     const code = nieuweCode();
     if (db.prepare("SELECT 1 FROM passes WHERE code = ?").get(code)) continue;
-    const r = db.prepare("INSERT INTO passes (code, name, role, valid_until, photo, created_by) VALUES (?,?,?,?,?,?)")
-      .run(code, g.name, g.role, g.validUntil, foto, door);
+    const r = db.prepare("INSERT INTO passes (code, number, name, role, valid_until, photo, created_by) VALUES (?,?,?,?,?,?,?)")
+      .run(code, nieuwNummer(), g.name, g.role, g.validUntil, foto, door);
     return { pas: opId(r.lastInsertRowid) };
   }
   return { fout: "Er ging iets mis bij het maken van een code. Probeer het nog een keer." };
