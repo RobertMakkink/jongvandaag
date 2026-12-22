@@ -221,6 +221,13 @@ app.get("/pas/:code", (req, res) => {
   const code = String(req.params.code).toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 20);
   res.status(p ? 200 : 404).set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }).type("html").send(VP.controleUitslag(p, { status, code }));
 });
+app.get("/pas/:code/contact.vcf", async (req, res, next) => {
+  const p = PAS.opCode(req.params.code);
+  if (PAS.statusVan(p) !== "geldig") return next();
+  const bestand = p.name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "contact";
+  res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Content-Disposition": `attachment; filename="${bestand}.vcf"` })
+    .type("text/vcard; charset=utf-8").send(await PAS.vcard(p));
+});
 app.get("/pas/:code/foto.jpg", (req, res, next) => {
   const p = PAS.opCode(req.params.code);
   const foto = PAS.statusVan(p) === "geldig" && PAS.fotoVan(p.id);
@@ -443,7 +450,7 @@ app.post("/redactie/account", (req, res) => {
 app.get("/redactie/passen", onlyAdmin, (req, res) => sendAdmin(req, res, VP.beheer({ passen: PAS.lijst(), msg: String(req.query.msg || "") })));
 app.post("/redactie/passen/nieuw", onlyAdmin, async (req, res) => {
   const b = req.body;
-  const invoer = { name: b.name, role: b.role, validUntil: b.validUntil };
+  const invoer = { name: b.name, role: b.role, validUntil: b.validUntil, phone: b.phone, email: b.email };
   const terug = (fout) => sendAdmin(req, res.status(400), VP.beheer({ passen: PAS.lijst(), fout, invoer }));
   let foto = null;
   if (b.photo) {
@@ -469,7 +476,7 @@ app.post("/redactie/passen/:id", onlyAdmin, async (req, res) => {
       if (f.fout) return fout(f.fout);
       foto = f.foto;
     }
-    const r = PAS.wijzig(p.id, { name: b.name, role: b.role, validUntil: b.validUntil }, { foto });
+    const r = PAS.wijzig(p.id, { name: b.name, role: b.role, validUntil: b.validUntil, phone: b.phone, email: b.email }, { foto });
     if (r.fout) return fout(r.fout);
     console.log(`passen: ${req.editor} wijzigt pas ${PAS.pasNummer(p)}`);
     return klaar(`Pas ${PAS.pasNummer(p)} opgeslagen.`);
@@ -489,7 +496,8 @@ app.post("/redactie/passen/:id", onlyAdmin, async (req, res) => {
 app.get("/redactie/passen/:id/kaart", onlyAdmin, (req, res, next) => {
   const p = PAS.opId(req.params.id);
   if (!p || p.revoked_at) return next();
-  res.type("html").send(VP.kaartPagina(p, { drukker: req.query.drukker === "1", liggend: req.query.liggend === "1", stijl: req.query.stijl === "rustig" ? "rustig" : "zwart" }));
+  const modus = req.query.kaartprinter === "1" ? "kaartprinter" : req.query.drukker === "1" ? "drukker" : "thuis";
+  res.type("html").send(VP.kaartPagina(p, { modus, liggend: req.query.liggend === "1", stijl: req.query.stijl === "rustig" ? "rustig" : "zwart", draai: req.query.draai === "1" }));
 });
 app.get("/redactie/passen/:id/foto.jpg", onlyAdmin, (req, res, next) => {
   const foto = PAS.fotoVan(req.params.id);

@@ -26,6 +26,16 @@ function fotoVeld(label) {
     <input type="hidden" name="photo">
   </div>`;
 }
+function contactVelden(w = {}) {
+  return html`<fieldset class="pas-contact">
+    <legend>Visitekaartje <small>(los te kiezen)</small></legend>
+    <p class="muted small">Wie de QR-code scant of de pas met NFC tikt, ziet deze gegevens en kan je bellen, appen, mailen of opslaan in contacten. Vul alleen in wat iedereen die je pas ziet mag weten.</p>
+    <div class="form-2">
+      <label>Telefoon<input name="phone" type="tel" inputmode="tel" maxlength="25" value="${w.phone || ""}" placeholder="bv. 06 12345678" autocomplete="off"></label>
+      <label>E-mail<input name="email" type="email" maxlength="100" value="${w.email || ""}" placeholder="bv. naam@${PAS.siteHost()}" autocomplete="off"></label>
+    </div>
+  </fieldset>`;
+}
 const rolKeuze = (id) => html`<datalist id="${id}">${PAS.ROLLEN.map((r) => html`<option value="${r}">`)}</datalist>`;
 
 export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
@@ -47,6 +57,7 @@ export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
         <label>Geldig tot en met<input type="date" name="validUntil" required min="${vandaag}" value="${invoer.validUntil || PAS.standaardTot(vandaag)}"></label>
         ${fotoVeld("Pasfoto")}
       </div>
+      ${contactVelden(invoer)}
       <button class="btn" type="submit">Pas maken</button>
     </form>
   </section>
@@ -62,6 +73,8 @@ export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
       <li><b>Stijl en vorm:</b> op de printpagina kies je de zwarte of de rustige stijl, en of de pas staand wordt (voor aan een keycord) of liggend, zo groot als een bankpas. De zwarte pas kost thuis veel inkt; die laat je het mooist drukken.</li>
       <li><b>Printen:</b> klik op "Pas printen". Thuis print je voor- en achterkant naast elkaar op A4 (op ware grootte, 100%), knipt hem uit, vouwt hem dubbel en lamineert hem of stopt hem in een pashouder van 54 × 86 mm.</li>
       <li><b>Laten drukken:</b> kies "Voor de drukker". Dan krijg je elke kant als losse pagina met 2 mm afloop. Sla op als PDF en stuur die naar een drukkerij die plastic passen drukt.</li>
+      <li><b>Zelf op plastic printen:</b> kies "Kaartprinter" (bijvoorbeeld een Zebra ZC100). Je print eerst de voorkant, draait de pas om en print dan de achterkant.</li>
+      <li><b>NFC-visitekaartje:</b> gebruik een pas met NFC-chip (NTAG215 of NTAG216) en zet het adres van de pas erop, zie "NFC" bij de pas. Wie de pas met een telefoon aantikt, ziet dan je pas met de knoppen om te bellen, appen, mailen of je op te slaan in contacten.</li>
       <li><b>Kwijt of uit dienst?</b> Trek de pas in. Wie hem daarna scant, ziet dat hij niet meer geldig is.</li>
       <li><b>Let op:</b> dit is geen perskaart van de NVJ. De pas laat zien dat iemand voor ${config.siteName} werkt, maar geeft geen recht om ergens binnen te komen. Daarvoor vraag je accreditatie aan bij de organisatie of de persvoorlichting.</li>
     </ul>
@@ -82,6 +95,16 @@ function rij(p, vandaag) {
     <td class="sec-actions">
       ${st !== "ingetrokken" ? html`<a class="btn btn-sm" href="/redactie/passen/${p.id}/kaart" target="_blank">Pas printen</a>` : ""}
       <a class="btn btn-ghost btn-sm" href="/pas/${p.code.toLowerCase()}" target="_blank" rel="noopener">Controlepagina ↗</a>
+      ${st !== "ingetrokken" ? html`<details><summary class="btn btn-ghost btn-sm">NFC</summary>
+        <div class="pas-nfc">
+          <label>Zet dit adres op de NFC-chip<input readonly value="${PAS.controleUrl(p)}" data-kopieer></label>
+          <ol class="small">
+            <li>Installeer de gratis app <b>NFC Tools</b> op je telefoon.</li>
+            <li>Kies <i>Schrijven</i> → <i>Een record toevoegen</i> → <i>URL / URI</i> en plak dit adres (het staat al op je klembord als je op het vakje hierboven tikt).</li>
+            <li>Tik op <i>Schrijven</i> en houd je telefoon tegen de pas.</li>
+            <li>Ga daarna naar <i>Overige</i> → <i>Tag vergrendelen</i>. Dan kan niemand het adres op je pas veranderen. Dit kan niet terug, maar het adres blijft altijd hetzelfde, ook als je de pas wijzigt.</li>
+          </ol>
+        </div></details>` : ""}
       ${st !== "ingetrokken" ? html`<details><summary class="btn btn-ghost btn-sm">Wijzigen</summary>
         <form method="post" action="/redactie/passen/${p.id}" class="form pas-wijzig">
           <input type="hidden" name="action" value="wijzig">
@@ -89,6 +112,7 @@ function rij(p, vandaag) {
           <label>Functie<input name="role" list="rollen" required maxlength="40" value="${p.role}"></label>
           <label>Geldig tot en met<input type="date" name="validUntil" required min="${vandaag}" value="${p.valid_until < vandaag ? PAS.standaardTot(vandaag) : p.valid_until}"></label>
           ${fotoVeld(p.has_photo ? "Andere pasfoto" : "Pasfoto")}
+          ${contactVelden(p)}
           <button class="btn btn-sm" type="submit">Opslaan</button>
           <small class="muted">De code en QR-code blijven hetzelfde. Is de naam of foto anders, print de pas dan opnieuw.</small>
         </form></details>
@@ -261,22 +285,34 @@ const ZWART_CSS = `
 .z-achter.staand .z-info { left: calc(var(--b) + 6.6mm); right: calc(var(--b) + 4.4mm); top: calc(var(--b) + 48.5mm); }
 `;
 
-export function kaartPagina(p, { drukker = false, liggend = false, stijl = "zwart" } = {}) {
+// modus: "thuis" (A4, voor- en achterkant naast elkaar), "drukker" (elke kant een pagina met 2 mm afloop)
+// of "kaartprinter" (elke kant een pagina van precies 85,6 × 54 mm, voor een pasjesprinter zoals de Zebra ZC100)
+export function kaartPagina(p, { modus = "thuis", liggend = false, stijl = "zwart", draai = false } = {}) {
   const fotoUrl = `/redactie/passen/${p.id}/foto.jpg`;
+  const drukker = modus === "drukker", kaartprinter = modus === "kaartprinter", los = drukker || kaartprinter;
+  draai = kaartprinter && draai;
   const b = drukker ? 2 : 0; // afloop in mm
   const [W, H] = liggend ? [85.6, 54] : [54, 85.6];
   const mm = (x) => String(x).replace(".", ",");
   const rustig = stijl === "rustig";
-  const link = (o) => { const q = new URLSearchParams(); if (o.liggend) q.set("liggend", "1"); if (o.drukker) q.set("drukker", "1"); if (o.rustig) q.set("stijl", "rustig"); return `?${q}`; };
+  const link = (o) => {
+    const v = { liggend, rustig, modus, draai, ...o }, q = new URLSearchParams();
+    if (v.liggend) q.set("liggend", "1");
+    if (v.modus === "drukker") q.set("drukker", "1");
+    if (v.modus === "kaartprinter") q.set("kaartprinter", "1");
+    if (v.modus === "kaartprinter" && v.draai) q.set("draai", "1");
+    if (v.rustig) q.set("stijl", "rustig");
+    return `?${q}`;
+  };
   const voor = !rustig ? voorkantZwart(p, fotoUrl, liggend) : liggend ? voorkantLiggend(p, fotoUrl) : voorkant(p, fotoUrl);
   const achter = !rustig ? achterkantZwart(p, liggend) : liggend ? achterkantLiggend(p) : achterkant(p);
-  const zoom = !liggend ? 1.7 : drukker ? 1.5 : 1.25;
+  const zoom = !liggend ? 1.7 : los ? 1.5 : 1.25;
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redactiepas ${p.name} | ${config.siteName}</title><meta name="robots" content="noindex,nofollow">
 <style>
 @font-face { font-family: "Bricolage"; src: url("/static/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
 @font-face { font-family: "Inter"; src: url("/static/fonts/inter.woff2") format("woff2"); font-weight: 100 900; }
-${raw(drukker ? `@page { size: ${W + 2 * b}mm ${H + 2 * b}mm; margin: 0; }` : "@page { size: A4; margin: 15mm; }")}
+${raw(los ? `@page { size: ${W + 2 * b}mm ${H + 2 * b}mm; margin: 0; }` : "@page { size: A4; margin: 15mm; }")}
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; font-family: "Inter", system-ui, sans-serif; background: #E9E4DA; color: #141218; }
@@ -286,11 +322,13 @@ body { margin: 0; font-family: "Inter", system-ui, sans-serif; background: #E9E4
 .balk .groep { display: inline-flex; gap: 6px; align-items: center; } .balk .groep span { font-weight: 700; color: #6A6673; margin-right: 2px; }
 .balk button { background: #FF4F1F; color: #fff; }
 .balk p { flex-basis: 100%; margin: 4px 0 0; color: #3A3742; }
-.vel { display: flex; justify-content: center; gap: ${drukker ? 12 : 0}mm; padding: 14mm 0; zoom: ${zoom}; }
+.vel { display: flex; flex-wrap: wrap; justify-content: center; gap: ${los ? 12 : 0}mm; padding: 14mm 0; zoom: ${zoom}; }
 .paar { display: flex; position: relative; outline: .2mm solid #b9b3a8; }
 .paar::before, .paar::after { content: ""; position: absolute; left: 50%; width: 0; height: 4mm; border-left: .25mm dashed #8a8478; }
 .paar::before { top: -5mm; } .paar::after { bottom: -5mm; }
-.kaart { --b: ${b}mm; width: calc(${W}mm + 2 * var(--b)); height: calc(${H}mm + 2 * var(--b)); position: relative; overflow: hidden; text-align: center; ${raw(drukker ? "border-radius: 3mm;" : "")} }
+.kaart { --b: ${b}mm; width: calc(${W}mm + 2 * var(--b)); height: calc(${H}mm + 2 * var(--b)); position: relative; overflow: hidden; text-align: center; ${raw(los ? "border-radius: 3mm;" : "")} }
+${raw(draai ? ".vel > .kaart:nth-child(2) { transform: rotate(180deg); }" : "")}
+.balk .stap { background: #141218; }
 .voor { background: #F7F4EE; }
 .achter { background: #141218; color: #F3F0EA; }
 .k-kop { padding-top: calc(var(--b) + 4mm); }
@@ -337,21 +375,29 @@ ${raw(ZWART_CSS)}
 @media print {
   body { background: #fff; }
   .balk { display: none; }
-  .vel { zoom: 1; padding: ${drukker ? 0 : 6}mm 0; ${raw(drukker ? "display: block;" : "")} }
-  ${raw(drukker ? ".kaart { border-radius: 0; break-after: page; }" : "")}
+  .vel { zoom: 1; padding: ${los ? 0 : 6}mm 0; ${raw(los ? "display: block;" : "")} }
+  ${raw(los ? ".kaart { border-radius: 0; } .vel > .kaart + .kaart { break-before: page; }" : "")}
+  /* Kaartprinter: één kant per keer (Voorkant printen / Achterkant printen) */
+  body[data-kant="voor"] .vel > .kaart:nth-child(2), body[data-kant="achter"] .vel > .kaart:nth-child(1) { display: none; }
 }
 </style></head><body>
 <div class="balk">
-  <button type="button" onclick="window.print()">🖨️ Printen of opslaan als PDF</button>
-  <span class="groep"><span>Stijl:</span><a href="${link({ drukker, liggend, rustig: false })}" class="${rustig ? "" : "aan"}">Zwart</a><a href="${link({ drukker, liggend, rustig: true })}" class="${rustig ? "aan" : ""}">Rustig</a></span>
-  <span class="groep"><span>Vorm:</span><a href="${link({ drukker, rustig, liggend: false })}" class="${liggend ? "" : "aan"}">Staand</a><a href="${link({ drukker, rustig, liggend: true })}" class="${liggend ? "aan" : ""}">Liggend (bankpas)</a></span>
-  <span class="groep"><span>Printen:</span><a href="${link({ liggend, rustig, drukker: false })}" class="${drukker ? "" : "aan"}">Thuis (A4)</a><a href="${link({ liggend, rustig, drukker: true })}" class="${drukker ? "aan" : ""}">Voor de drukker</a></span>
+  ${kaartprinter
+    ? html`<button type="button" onclick="printKant('voor')">🖨️ 1. Voorkant printen</button><button type="button" class="stap" onclick="printKant('achter')">🖨️ 2. Achterkant printen</button>`
+    : html`<button type="button" onclick="window.print()">🖨️ Printen of opslaan als PDF</button>`}
+  <span class="groep"><span>Stijl:</span><a href="${link({ rustig: false })}" class="${rustig ? "" : "aan"}">Zwart</a><a href="${link({ rustig: true })}" class="${rustig ? "aan" : ""}">Rustig</a></span>
+  <span class="groep"><span>Vorm:</span><a href="${link({ liggend: false })}" class="${liggend ? "" : "aan"}">Staand</a><a href="${link({ liggend: true })}" class="${liggend ? "aan" : ""}">Liggend (bankpas)</a></span>
+  <span class="groep"><span>Printen:</span><a href="${link({ modus: "thuis" })}" class="${modus === "thuis" ? "aan" : ""}">Thuis (A4)</a><a href="${link({ modus: "drukker" })}" class="${drukker ? "aan" : ""}">Voor de drukker</a><a href="${link({ modus: "kaartprinter" })}" class="${kaartprinter ? "aan" : ""}">Kaartprinter</a></span>
+  ${kaartprinter ? html`<span class="groep"><a href="${link({ draai: !draai })}" class="${draai ? "aan" : ""}">↻ Achterkant op z'n kop</a></span>` : ""}
   <a href="/redactie/passen">← Terug</a>
   <p>${drukker
     ? `Elke kant komt op een eigen pagina van ${mm(W + 2 * b)} × ${mm(H + 2 * b)} mm (${mm(W)} × ${mm(H)} mm plus 2 mm afloop rondom). Kies bij printen 'Opslaan als PDF' en stuur die PDF naar de drukkerij.`
-    : "Print op ware grootte (100%, niet 'passend maken'). Knip langs de grijze rand, vouw dubbel bij de streepjes, plak op elkaar en lamineer hem of stop hem in een pashouder."}</p>
+    : kaartprinter
+      ? raw(`Voor een pasjesprinter, zoals de Zebra ZC100. Elke kant is precies ${mm(W)} × ${mm(H)} mm. <b>Stap 1:</b> leg een lege pas in de printer en klik op "Voorkant printen". Kies in het printvenster de kaartprinter, ${liggend ? "liggend" : "staand"}, papierformaat CR80, marges "Geen" en schaal 100%. <b>Stap 2:</b> leg dezelfde pas omgedraaid terug, met de bedrukte kant naar beneden en dezelfde rand eerst, en klik op "Achterkant printen". Staat de achterkant op z'n kop als je de pas omdraait? Zet dan "Achterkant op z'n kop" aan voor de volgende pas. Kan je printer zelf dubbelzijdig printen (zoals de ZC300 in de dubbelzijdige versie)? Druk dan op Ctrl+P, dan print hij beide kanten in één keer.`)
+      : "Print op ware grootte (100%, niet 'passend maken'). Knip langs de grijze rand, vouw dubbel bij de streepjes, plak op elkaar en lamineer hem of stop hem in een pashouder."}</p>
 </div>
-<div class="vel">${drukker ? html`${voor}${achter}` : html`<div class="paar">${voor}${achter}</div>`}</div>
+<div class="vel">${los ? html`${voor}${achter}` : html`<div class="paar">${voor}${achter}</div>`}</div>
+${kaartprinter ? raw(`<script>function printKant(k){document.body.dataset.kant=k;window.print();}addEventListener("afterprint",()=>{delete document.body.dataset.kant;});</script>`) : ""}
 </body></html>`;
 }
 
@@ -371,6 +417,21 @@ export function controleStart({ fout = "", code = "" } = {}) {
     ${uitleg()}
   </div>`;
   return layout({ title: "Redactiepas controleren", description: `Controleer of een redactiepas van ${config.siteName} echt en geldig is.`, canonical: "/pas", body });
+}
+
+function contactKnoppen(p) {
+  const tel = PAS.telInternationaal(p.phone), wa = PAS.whatsappUrl(p.phone);
+  if (!tel && !p.email) return "";
+  return html`<section class="pas-contact-knoppen" aria-labelledby="pas-contact-kop">
+    <h2 id="pas-contact-kop">Contact met ${p.name.split(" ")[0]}</h2>
+    <div>
+      ${tel ? html`<a class="btn" href="tel:${tel}">📞 Bellen</a>` : ""}
+      ${wa ? html`<a class="btn" href="${wa}" rel="noopener">💬 WhatsApp</a>` : ""}
+      ${p.email ? html`<a class="btn" href="mailto:${p.email}">✉️ Mailen</a>` : ""}
+      <a class="btn btn-opslaan" href="/pas/${p.code.toLowerCase()}/contact.vcf">👤 Opslaan in contacten</a>
+    </div>
+    <p class="pas-contact-regel">${p.phone ? html`<span>${p.phone}</span>` : ""}${p.email ? html`<span>${p.email}</span>` : ""}</p>
+  </section>`;
 }
 
 function uitleg() {
@@ -399,6 +460,7 @@ export function controleUitslag(p, { status, code }) {
         </div>
       </div>
     </div>
+    ${contactKnoppen(p)}
     <p>Komen de naam en de foto overeen met de pas en met de persoon voor je? Dan werkt deze persoon voor de redactie van ${config.siteName}.</p>`;
   } else if (status === "verlopen") {
     kaart = html`<div class="pas-uitslag pas-warn" role="status">

@@ -104,3 +104,11 @@ function zonderZwarteBalken(img) {
   const x1 = rechts < cw ? rechts - 1 : cw, y1 = onder < ch ? onder - 1 : ch;
   return { x: x0 / k, y: y0 / k, w: (x1 - x0) / k, h: (y1 - y0) / k };
 }
+
+// Adres voor de NFC-chip: in één tik selecteren en kopiëren
+document.addEventListener("focusin", (e) => {
+  const veld = e.target.closest("input[data-kopieer]");
+  if (!veld) return;
+  veld.select();
+  navigator.clipboard?.writeText(veld.value).catch(() => {});
+});

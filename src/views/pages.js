@@ -576,7 +576,7 @@ export function privacy() {
     <h2>Statistieken</h2>
     <p>We tellen hoeveel mensen de site bezoeken, hoe laat, welke artikelen het meest gelezen worden, via welke site je binnenkwam (bv. Google) en wat voor apparaat je gebruikt (telefoon of computer). Dat doen we zonder cookies en zonder je te volgen: om bezoekers te tellen gebruiken we een code die elke dag verandert, zodat we je niet van dag tot dag kunnen herkennen. In de statistieken staat geen IP-adres.</p>
     <h2>Redactiepassen</h2>
-    <p>Medewerkers van ${config.siteName} kunnen een redactiepas krijgen. Daarvoor bewaren we hun naam, functie, pasfoto en hoe lang de pas geldig is. Met de code op de pas kan iedereen controleren of de pas echt is; zonder die code zijn de gegevens niet te zien. Trekken we een pas in, dan wissen we de pasfoto meteen.</p>
+    <p>Medewerkers van ${config.siteName} kunnen een redactiepas krijgen. Daarvoor bewaren we hun naam, functie, pasfoto en hoe lang de pas geldig is, en als de medewerker dat wil een telefoonnummer en e-mailadres (het visitekaartje). Met de code op de pas, de QR-code of de NFC-chip kan iedereen controleren of de pas echt is en die contactgegevens zien; zonder die code zijn de gegevens niet te zien. Trekken we een pas in, dan wissen we de pasfoto en de contactgegevens meteen.</p>
     <h2>Beveiliging</h2>
     <p>Om de site te beschermen tegen misbruik (zoals spam, hackpogingen of overbelasting) houdt de server een logboek bij met IP-adres, tijdstip, opgevraagde pagina en browser. Dit logboek wordt na 7 dagen automatisch gewist. Bij misbruik kunnen we een IP-adres of apparaat (tijdelijk) blokkeren. De grondslag hiervoor is ons gerechtvaardigd belang: een veilige, bereikbare site.</p>
   </div>`;
