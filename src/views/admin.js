@@ -14,6 +14,13 @@ import { similarArticles } from "../dedupe.js";
 // Wie bekijkt de redactie nu? (wordt per verzoek gezet door de server)
 export const viewer = { name: "", role: "" };
 
+// Naam van de huidige pagina op de menuknop (telefoon)
+const MENU_NAMEN = {
+  snel: "⚡ Snel keuren", lijst: "☰ Lijst keuren", live: "🔴 Liveblog", nieuw: "✍️ Nieuw artikel", radar: "📡 Radar",
+  review: "Te keuren", published: "Online", draft: "Concepten", rejected: "Afgewezen", archief: "Archief", tips: "Tips",
+  stats: "📊 Bezoekers", security: "🛡️ Beveiliging", status: "Status", users: "👥 Gebruikers", passen: "🪪 Passen", account: "👤 Account",
+};
+
 export function shell(title, body, active = "", { refresh = 0 } = {}) {
   const n = db.prepare("SELECT COUNT(*) n FROM articles WHERE (status = 'review' OR (status = 'published' AND ai_label = 1)) AND archive = 0").get().n;
   const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
@@ -28,7 +35,10 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
 <body class="admin">
 <header class="adm-top">
   <a class="logo" href="/redactie"><span class="logo-jong">jong</span><span class="logo-vandaag">vandaag</span><span class="logo-dot"></span><span class="adm-badge">redactie</span></a>
-  <nav class="adm-nav">
+  <button class="adm-menu-knop" type="button" aria-expanded="false" aria-controls="adm-nav">
+    <span aria-hidden="true">☰</span> ${MENU_NAMEN[active] || "Menu"}${n + tips + radarMissing ? html` <b aria-label="${n + tips + radarMissing} wachten op je">${n + tips + radarMissing}</b>` : ""}
+  </button>
+  <nav class="adm-nav" id="adm-nav">
     <a href="/redactie/snel" class="${active === "snel" ? "on" : ""}">⚡ Snel keuren${n ? html` <b>${n}</b>` : ""}</a>
     <a href="/redactie/lijst" class="${active === "lijst" ? "on" : ""}">☰ Lijst keuren</a>
     ${liveOpen.map((l) => html`<a href="/redactie/live/${l.id}" class="adm-live${active === "live" ? " on" : ""}">🔴 Live: ${l.title.slice(0, 28)}${l.title.length > 28 ? "…" : ""}</a>`)}

@@ -6,6 +6,17 @@ body.admin { background: var(--bg); }
 .adm-nav a { padding: 7px 12px; border-radius: 999px; text-decoration: none; font-weight: 600; font-size: 15px; }
 .adm-nav a.on, .adm-nav a:hover { background: var(--ink); color: var(--bg); }
 .adm-nav b { background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 12px; }
+/* Menu inklappen op de telefoon */
+.adm-menu-knop { display: none; align-items: center; gap: 8px; margin-left: auto; padding: 8px 14px; border: 2px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: 700 15px/1.1 var(--text); cursor: pointer; }
+.adm-menu-knop b { background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 12px; }
+@media (max-width: 800px) {
+  .adm-top { gap: 10px; }
+  .adm-menu-knop { display: inline-flex; }
+  .adm-nav { display: none; flex-basis: 100%; }
+  .adm-top.open .adm-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 0 6px; max-height: calc(100vh - 80px); overflow-y: auto; }
+  .adm-top.open .adm-nav a { border: 2px solid var(--soft-line); text-align: left; }
+  .adm-top.open .adm-nav a.on { border-color: var(--ink); }
+}
 .adm-main { max-width: 1100px; margin: 0 auto; padding: 24px var(--gutter) 80px; }
 .adm-main h1 { font: 800 36px/1.1 var(--display); letter-spacing: -.03em; }
 .adm-help { color: var(--muted); max-width: 70ch; }

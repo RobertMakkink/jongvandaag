@@ -29,6 +29,20 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// Menu in- en uitklappen (telefoon)
+document.addEventListener("click", (e) => {
+  const knop = e.target.closest(".adm-menu-knop");
+  if (!knop) return;
+  const open = knop.closest(".adm-top").classList.toggle("open");
+  knop.setAttribute("aria-expanded", String(open));
+});
+document.addEventListener("keydown", (e) => {
+  const top = document.querySelector(".adm-top.open");
+  if (e.key !== "Escape" || !top) return;
+  top.classList.remove("open");
+  top.querySelector(".adm-menu-knop").setAttribute("aria-expanded", "false");
+});
+
 // Formulieren met data-confirm: eerst bevestigen
 document.addEventListener("submit", (e) => {
   const f = e.target.closest("form[data-confirm]");
