@@ -12,7 +12,7 @@ import * as P from "./places.js";
 import { CATEGORIES } from "./categories.js";
 import { coverSvg, findPhoto, photoForArticle, setPhoto } from "./images.js";
 import { esc } from "./util.js";
-import { onPublished, validAction } from "./notify.js";
+import { onPublished, validAction, notifyRedactie } from "./notify.js";
 import { imgSrc, card } from "./views/components.js";
 import * as ST from "./stats.js";
 import * as AS from "./views/admin-stats.js";
@@ -25,14 +25,16 @@ import * as U from "./users.js";
 import * as LIVE from "./live.js";
 import * as PAS from "./passen.js";
 import * as VP from "./views/passen.js";
+import * as T from "./team.js";
+import * as VT from "./views/team.js";
 
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
-// Formulieren; alleen bij de redactiepassen mag er een pasfoto mee (groter)
+// Formulieren; alleen bij de redactiepassen en profielen mag er een foto mee (groter)
 const smallForm = express.urlencoded({ extended: false, limit: "200kb" });
 const photoForm = express.urlencoded({ extended: false, limit: "4mb" });
-app.use((req, res, next) => (req.path.startsWith("/redactie/passen") ? photoForm : smallForm)(req, res, next));
+app.use((req, res, next) => (/^\/redactie\/(passen|team)/.test(req.path) ? photoForm : smallForm)(req, res, next));
 
 // Beveiligingsheaders
 app.use((req, res, next) => {
@@ -208,6 +210,54 @@ app.get("/privacy", (req, res) => send(res, V.privacy(), 200, 600));
 app.get("/colofon", (req, res) => send(res, V.colofon(), 200, 600));
 app.get("/archief", (req, res) => send(res, V.archive(pageNum(req)), 200, 300));
 
+// Onze redactie, hoe wij werken, correcties en vrijwilliger worden
+app.get("/team", (req, res) => send(res, VT.teamPage(T.auteurs({ alleenZichtbaar: true })), 200, 300));
+app.get("/team/:slug", (req, res, next) => {
+  const a = T.auteurOpSlug(req.params.slug);
+  if (!a?.visible) {
+    const nieuw = T.oudeSlug(req.params.slug);
+    return nieuw?.visible ? res.redirect(301, `/team/${nieuw.slug}`) : next();
+  }
+  const page = pageNum(req), per = 20, tellingen = T.tellingen(a);
+  // Eigen artikelen eerst; wie (nog) niets schreef, ziet meteen wat die heeft nagelezen
+  const lijst = req.query.lijst === "nagelezen" || (!tellingen.geschreven && tellingen.nagelezen) ? "nagelezen" : "geschreven";
+  const opties = { limit: per + 1, offset: (page - 1) * per };
+  const rows = lijst === "nagelezen" ? T.nagelezenVan(a, opties) : T.artikelenVan(a.id, opties);
+  if (page > 1 && !rows.length) return next();
+  const pas = a.pass_id ? PAS.opId(a.pass_id) : null;
+  send(res, VT.auteurPage(a, { lijst, artikelen: rows.slice(0, per), page, meer: rows.length > per, tellingen, pas }), 200, 300);
+});
+app.get("/team/:slug/foto.jpg", (req, res, next) => {
+  const a = T.auteurOpSlug(req.params.slug);
+  const foto = a?.visible && T.fotoVan(a.id);
+  if (!foto) return next();
+  res.set("Cache-Control", "public, max-age=86400").type("jpeg").send(foto);
+});
+app.get("/hoe-wij-werken", (req, res) => send(res, VT.hoeWijWerken(), 200, 600));
+app.get("/correcties", (req, res, next) => {
+  const page = pageNum(req), per = 30;
+  const rows = T.correctieLijst({ limit: per + 1, offset: (page - 1) * per });
+  if (page > 1 && !rows.length) return next();
+  send(res, VT.correctiesPage(rows.slice(0, per), page, rows.length > per), 200, 300);
+});
+const vrijwilligerLimiter = new Map();
+app.get("/vrijwilliger", (req, res) => send(res, VT.vrijwilligerPage(), 200, 600));
+app.post("/vrijwilliger", (req, res) => {
+  const b = req.body || {};
+  const w = { name: b.name, email: b.email, phone: b.phone, age: b.age, place: b.place, roles: b.roles, message: b.message, links: b.links, consent: b.consent };
+  if (b.website || Date.now() - Number(b.t || 0) < 4000) return send(res, VT.vrijwilligerPage({ verstuurd: true }), 200, 0); // spam stilletjes negeren
+  const ip = req.ip || "x";
+  const hits = (vrijwilligerLimiter.get(ip) || []).filter((t) => Date.now() - t < 3600_000);
+  if (hits.length >= 3) return send(res, VT.vrijwilligerPage({ fout: "Je hebt je al een paar keer aangemeld. Probeer het later nog eens.", w }), 429, 0);
+  const r = T.meldAan(b);
+  if (r.fout) return send(res, VT.vrijwilligerPage({ fout: r.fout, w }), 400, 0);
+  hits.push(Date.now());
+  vrijwilligerLimiter.set(ip, hits);
+  // Geen naam of contactgegevens in de melding: die gaat via een externe dienst
+  notifyRedactie({ title: "Nieuwe vrijwilliger", message: `Iemand meldt zich aan als ${r.roles.map((k) => T.TAKEN[k].label.toLowerCase()).join(", ")}. Bekijk het in de redactie onder Team.`, click: `${config.siteUrl}/redactie/team?tab=aanmeldingen` }).catch(() => {});
+  send(res, VT.vrijwilligerPage({ verstuurd: true }), 200, 0);
+});
+
 // Redactiepas controleren (de QR-code op de pas wijst hierheen)
 app.get("/pas", (req, res) => {
   if (req.query.code === undefined) return send(res, VP.controleStart(), 200, 600);
@@ -219,7 +269,8 @@ app.get("/pas/:code", (req, res) => {
   const p = PAS.opCode(req.params.code);
   const status = PAS.statusVan(p);
   const code = String(req.params.code).toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 20);
-  res.status(p ? 200 : 404).set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }).type("html").send(VP.controleUitslag(p, { status, code }));
+  const profiel = p && status === "geldig" ? T.auteurOpPas(p.id) : null;
+  res.status(p ? 200 : 404).set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }).type("html").send(VP.controleUitslag(p, { status, code, profiel }));
 });
 app.get("/pas/:code/contact.vcf", async (req, res, next) => {
   const p = PAS.opCode(req.params.code);
@@ -307,7 +358,8 @@ app.get("/sitemap.xml", (req, res) => {
   xml(res, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${maps.map((m) => `<sitemap><loc>${config.siteUrl}/sitemap-${m}.xml</loc><lastmod>${now}</lastmod></sitemap>`).join("")}</sitemapindex>`);
 });
 app.get("/sitemap-pages.xml", (req, res) => {
-  const urls = ["/", "/net-binnen", "/plaatsen", "/archief", "/over-ons", "/colofon", ...Object.keys(CATEGORIES).map((k) => `/rubriek/${k}`)].map((p) => urlTag(config.siteUrl + p));
+  const urls = ["/", "/net-binnen", "/plaatsen", "/archief", "/over-ons", "/colofon", "/team", "/hoe-wij-werken", "/correcties", "/vrijwilliger", ...Object.keys(CATEGORIES).map((k) => `/rubriek/${k}`)].map((p) => urlTag(config.siteUrl + p));
+  for (const a of T.auteurs({ alleenZichtbaar: true })) urls.push(urlTag(`${config.siteUrl}/team/${a.slug}`, a.updated_at));
   xml(res, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`);
 });
 app.get("/sitemap-plaatsen.xml", (req, res) => {
@@ -419,7 +471,10 @@ app.post("/redactie/live/:id", (req, res, next) => {
 
 // ---------- Redactie: gebruikers ----------
 const onlyAdmin = (req, res, next) => (req.role === "beheerder" ? next() : res.status(403).type("html").send("Alleen voor beheerders."));
-app.get("/redactie/gebruikers", onlyAdmin, (req, res) => sendAdmin(req, res, AS.usersPage({ users: U.listEditors(), me: req.editor, msg: String(req.query.msg || ""), suggestion: U.suggestPassword() })));
+app.get("/redactie/gebruikers", onlyAdmin, (req, res) => {
+  const naam = String(req.query.naam || "").slice(0, 60);
+  sendAdmin(req, res, AS.usersPage({ users: U.listEditors(), me: req.editor, msg: String(req.query.msg || ""), suggestion: U.suggestPassword(), prefill: naam ? { name: naam, username: U.freeUsername(naam) } : {} }));
+});
 app.post("/redactie/gebruikers/nieuw", onlyAdmin, (req, res) => {
   const err = U.addEditor({ username: req.body.username, name: req.body.name, role: req.body.role, password: req.body.password, by: req.editor });
   if (!err) console.log(`gebruikers: ${req.editor} maakt account ${req.body.username} (${req.body.role})`);
@@ -434,7 +489,7 @@ app.post("/redactie/gebruikers/:id", onlyAdmin, (req, res) => {
   else if (req.body.action === "rol") U.updateEditor(id, { role: req.body.role });
   else if (req.body.action === "uit") U.updateEditor(id, { active: false });
   else if (req.body.action === "aan") U.updateEditor(id, { active: true });
-  else if (req.body.action === "verwijder") { U.removeEditor(id); msg = `Account ${row.username} verwijderd.`; }
+  else if (req.body.action === "verwijder") { U.removeEditor(id); T.losVanAccount(row.username); msg = `Account ${row.username} verwijderd.`; }
   console.log(`gebruikers: ${req.editor} → ${req.body.action} ${row.username}`);
   res.redirect(303, `/redactie/gebruikers?msg=${encodeURIComponent(msg)}`);
 });
@@ -447,11 +502,57 @@ app.post("/redactie/account", (req, res) => {
 });
 
 // ---------- Redactie: redactiepassen (alleen beheerders) ----------
-app.get("/redactie/passen", onlyAdmin, (req, res) => sendAdmin(req, res, VP.beheer({ passen: PAS.lijst(), msg: String(req.query.msg || "") })));
+// Een nieuw wachtwoord laten we één keer zien, na de doorverwijzing (niet in het adres en niet in de log)
+const eenmalig = new Map();
+function bewaarEenmalig(data) {
+  const sleutel = crypto.randomBytes(12).toString("base64url");
+  eenmalig.set(sleutel, { data, tot: Date.now() + 10 * 60_000 });
+  for (const [k, v] of eenmalig) if (v.tot < Date.now()) eenmalig.delete(k);
+  return sleutel;
+}
+function haalEenmalig(sleutel) {
+  const v = eenmalig.get(String(sleutel || ""));
+  eenmalig.delete(String(sleutel || ""));
+  return v && v.tot > Date.now() ? v.data : null;
+}
+const passenPagina = (req, extra = {}) => VP.beheer({ passen: PAS.lijst(), accounts: U.allAccounts(), profielen: T.profielenPerPas(), ...extra });
+
+/**
+ * Pas, account en profiel aan elkaar koppelen. keuze: "nieuw" (account maken), "" (geen account) of een gebruikersnaam.
+ * Bestaat er al een account met precies dezelfde naam, dan gebruiken we dat in plaats van een tweede te maken.
+ */
+function accountBijPas(pas, keuze, { door, foto = null } = {}) {
+  keuze = String(keuze ?? "").trim();
+  let username = null, nieuw = null;
+  if (keuze === "nieuw") {
+    const zelfde = U.allAccounts().find((u) => u.name.trim().toLowerCase() === pas.name.trim().toLowerCase());
+    if (zelfde) username = zelfde.username;
+    else {
+      username = U.freeUsername(pas.name);
+      const password = U.suggestPassword();
+      const fout = U.addEditor({ username, name: pas.name, password, by: door });
+      if (fout) return { fout };
+      nieuw = { name: pas.name, username, password };
+      console.log(`gebruikers: ${door} maakt account ${username} bij pas ${PAS.pasNummer(pas)}`);
+    }
+  } else if (keuze) {
+    username = U.allAccounts().find((u) => u.username.toLowerCase() === keuze.toLowerCase())?.username;
+    if (!username) return { fout: "Dat account bestaat niet." };
+  }
+  const profiel = T.profielVoorPas(pas, { username, foto });
+  return { username, nieuw, profiel };
+}
+const accountTekst = (r) => (r.nieuw ? ` Er is een account gemaakt: ${r.username}.` : r.username ? ` Gekoppeld aan account ${r.username}.` : "");
+
+app.get("/redactie/passen", onlyAdmin, (req, res) => {
+  const invoer = req.query.naam ? { name: String(req.query.naam).slice(0, 60), role: String(req.query.functie || "").slice(0, 40) } : {};
+  sendAdmin(req, res, passenPagina(req, { msg: String(req.query.msg || ""), invoer, nieuwAccount: req.query.wachtwoord ? haalEenmalig(req.query.wachtwoord) : null }));
+});
+const naarPassen = (res, msg, nieuw) => res.redirect(303, `/redactie/passen?msg=${encodeURIComponent(msg)}${nieuw ? `&wachtwoord=${bewaarEenmalig(nieuw)}` : ""}`);
 app.post("/redactie/passen/nieuw", onlyAdmin, async (req, res) => {
   const b = req.body;
-  const invoer = { name: b.name, role: b.role, validUntil: b.validUntil, phone: b.phone, email: b.email };
-  const terug = (fout) => sendAdmin(req, res.status(400), VP.beheer({ passen: PAS.lijst(), fout, invoer }));
+  const invoer = { name: b.name, role: b.role, validUntil: b.validUntil, phone: b.phone, email: b.email, account: b.account };
+  const terug = (fout) => sendAdmin(req, res.status(400), passenPagina(req, { fout, invoer }));
   let foto = null;
   if (b.photo) {
     const f = await PAS.verwerkFoto(b.photo);
@@ -461,14 +562,22 @@ app.post("/redactie/passen/nieuw", onlyAdmin, async (req, res) => {
   const r = PAS.maak(invoer, { foto, door: req.editor });
   if (r.fout) return terug(r.fout);
   console.log(`passen: ${req.editor} maakt pas ${PAS.pasNummer(r.pas)} voor ${r.pas.name}`);
-  res.redirect(303, `/redactie/passen?msg=${encodeURIComponent(`Pas ${PAS.pasNummer(r.pas)} voor ${r.pas.name} gemaakt. Klik op "Pas printen" om hem te printen.`)}`);
+  const acc = accountBijPas(r.pas, b.account ?? "nieuw", { door: req.editor, foto });
+  const klaar = `Pas ${PAS.pasNummer(r.pas)} voor ${r.pas.name} gemaakt. Klik op "Pas printen" om hem te printen.`;
+  if (acc.fout) return naarPassen(res, `${klaar} Een account maken lukte niet: ${acc.fout}`);
+  naarPassen(res, klaar + accountTekst(acc), acc.nieuw);
 });
 app.post("/redactie/passen/:id", onlyAdmin, async (req, res) => {
   const p = PAS.opId(req.params.id);
   if (!p) return res.redirect(303, "/redactie/passen");
   const b = req.body;
   const klaar = (msg) => res.redirect(303, `/redactie/passen?msg=${encodeURIComponent(msg)}`);
-  const fout = (f) => sendAdmin(req, res.status(400), VP.beheer({ passen: PAS.lijst(), fout: `${p.name}: ${f}` }));
+  const fout = (f) => sendAdmin(req, res.status(400), passenPagina(req, { fout: `${p.name}: ${f}` }));
+  if ((b.action === "account-nieuw" || b.action === "account-koppel") && !p.revoked_at) {
+    const acc = accountBijPas(p, b.action === "account-nieuw" ? "nieuw" : b.username, { door: req.editor, foto: PAS.fotoVan(p.id) });
+    if (acc.fout) return fout(acc.fout);
+    return naarPassen(res, `Pas ${PAS.pasNummer(p)} van ${p.name}:${accountTekst(acc)}`, acc.nieuw);
+  }
   if (b.action === "wijzig") {
     let foto = null;
     if (b.photo) {
@@ -484,10 +593,13 @@ app.post("/redactie/passen/:id", onlyAdmin, async (req, res) => {
   if (b.action === "intrekken") {
     PAS.trekIn(p.id, { door: req.editor, reden: b.reden });
     console.log(`passen: ${req.editor} trekt pas ${PAS.pasNummer(p)} in`);
-    return klaar(`Pas ${PAS.pasNummer(p)} van ${p.name} is ingetrokken. Wie hem scant, ziet nu dat hij niet meer geldig is.`);
+    const account = T.auteurOpPas(p.id)?.username;
+    const nogAan = account && U.listEditors().some((u) => u.active && u.username.toLowerCase() === account.toLowerCase());
+    return klaar(`Pas ${PAS.pasNummer(p)} van ${p.name} is ingetrokken. Wie hem scant, ziet nu dat hij niet meer geldig is.${nogAan ? ` Het account ${account} staat nog aan. Stopt ${p.name}? Zet het account dan uit bij Gebruikers.` : ""}`);
   }
   if (b.action === "verwijder") {
     PAS.verwijder(p.id);
+    T.losVanPas(p.id);
     console.log(`passen: ${req.editor} verwijdert pas ${PAS.pasNummer(p)}`);
     return klaar(`Pas ${PAS.pasNummer(p)} van ${p.name} is verwijderd.`);
   }
@@ -501,6 +613,85 @@ app.get("/redactie/passen/:id/kaart", onlyAdmin, (req, res, next) => {
 });
 app.get("/redactie/passen/:id/foto.jpg", onlyAdmin, (req, res, next) => {
   const foto = PAS.fotoVan(req.params.id);
+  if (!foto) return next();
+  res.type("jpeg").send(foto);
+});
+
+// ---------- Redactie: team (profielen en aanmeldingen) ----------
+const naarTeam = (res, { tab = "", msg = "", fout = "" } = {}) =>
+  res.redirect(303, `/redactie/team?${new URLSearchParams(Object.entries({ tab, msg, fout }).filter(([, v]) => v))}`);
+app.get("/redactie/team", (req, res) => {
+  const beheerder = req.role === "beheerder";
+  sendAdmin(req, res, VT.teamBeheer({
+    tab: beheerder && req.query.tab === "aanmeldingen" ? "aanmeldingen" : "profielen", beheerder,
+    auteurs: beheerder ? T.auteurs() : [], eigen: T.auteurVanAccount(req.editor),
+    aanmeldingen: beheerder ? T.aanmeldingen() : [], passen: beheerder ? PAS.lijst() : [], accounts: beheerder ? U.allAccounts() : [],
+    msg: String(req.query.msg || ""), fout: String(req.query.fout || ""),
+  }));
+});
+/** Foto voor een profiel: een geüploade foto, of de pasfoto. */
+async function profielFoto(b, { pasId = null } = {}) {
+  if (b.photo) return PAS.verwerkFoto(b.photo);
+  if (b.pasfoto) {
+    const foto = pasId && PAS.fotoVan(pasId);
+    return foto ? { foto } : { fout: "Bij dit profiel hoort (nog) geen pas met een foto." };
+  }
+  return {};
+}
+/** Eén profiel per account en per pas. */
+function koppelFout(b, id = 0) {
+  if (b.username && !U.accountExists(b.username)) return "Dat account bestaat niet.";
+  const metAccount = b.username && T.auteurVanAccount(b.username);
+  if (metAccount && metAccount.id !== id) return `Account ${b.username} hoort al bij het profiel van ${metAccount.name}.`;
+  const metPas = Number(b.pass_id) && T.auteurOpPas(b.pass_id);
+  if (metPas && metPas.id !== id) return `Die pas hoort al bij het profiel van ${metPas.name}.`;
+  return null;
+}
+app.post("/redactie/team/nieuw", onlyAdmin, async (req, res) => {
+  const b = req.body;
+  const kf = koppelFout(b);
+  if (kf) return naarTeam(res, { fout: kf });
+  const f = await profielFoto(b, { pasId: Number(b.pass_id) || null });
+  if (f.fout) return naarTeam(res, { fout: f.fout });
+  const r = T.maakAuteur(b);
+  if (r.fout) return naarTeam(res, { fout: r.fout });
+  if (f.foto) T.zetFoto(r.auteur.id, f.foto);
+  console.log(`team: ${req.editor} maakt profiel ${r.auteur.slug}`);
+  naarTeam(res, { msg: `Profiel van ${r.auteur.name} gemaakt.${r.auteur.visible ? "" : " Het staat nog niet op /team: vink 'Zichtbaar' aan als die persoon dat goed vindt."}` });
+});
+app.post("/redactie/team/aanmelding/:id", onlyAdmin, (req, res, next) => {
+  const v = T.aanmelding(req.params.id);
+  if (!v) return next();
+  const tab = "aanmeldingen", actie = req.body.action;
+  if (actie === "contact") T.zetStatus(v.id, "contact", req.editorName);
+  else if (actie === "afwijzen") T.zetStatus(v.id, "afgewezen", req.editorName);
+  else if (actie === "notitie") T.zetNotitie(v.id, req.body.note);
+  else if (actie === "aannemen") { T.neemAan(v.id, req.editorName); return naarTeam(res, { tab, msg: `${v.name} is aangenomen. Er staat een profiel klaar (nog niet zichtbaar). Maak nu een redactiepas: daar maak je meteen het account bij.` }); }
+  else if (actie === "verwijder") { T.verwijderAanmelding(v.id); return naarTeam(res, { tab, msg: "Aanmelding verwijderd." }); }
+  naarTeam(res, { tab });
+});
+app.post("/redactie/team/:id", async (req, res, next) => {
+  const a = T.auteur(req.params.id);
+  if (!a) return next();
+  const beheerder = req.role === "beheerder";
+  if (!beheerder && String(a.username || "").toLowerCase() !== req.editor.toLowerCase()) return res.status(403).type("html").send("Dit is niet jouw profiel.");
+  const b = req.body;
+  if (b.action === "verwijder" && beheerder) {
+    T.verwijderAuteur(a.id);
+    console.log(`team: ${req.editor} verwijdert profiel ${a.slug}`);
+    return naarTeam(res, { msg: `Profiel van ${a.name} verwijderd.` });
+  }
+  if (beheerder) { const kf = koppelFout(b, a.id); if (kf) return naarTeam(res, { fout: kf }); }
+  const f = await profielFoto(b, { pasId: beheerder ? Number(b.pass_id) || a.pass_id : a.pass_id });
+  if (f.fout) return naarTeam(res, { fout: `${a.name}: ${f.fout}` });
+  const r = T.wijzigAuteur(a.id, b, { beheerder });
+  if (r.fout) return naarTeam(res, { fout: `${a.name}: ${r.fout}` });
+  if (r.oudeSlug) T.onthoudOudeSlug(r.oudeSlug, a.id);
+  if (f.foto) T.zetFoto(a.id, f.foto);
+  naarTeam(res, { msg: `Profiel van ${r.auteur.name} opgeslagen.` });
+});
+app.get("/redactie/team/:id/foto.jpg", (req, res, next) => {
+  const foto = T.fotoVan(req.params.id);
   if (!foto) return next();
   res.type("jpeg").send(foto);
 });
@@ -547,6 +738,7 @@ app.post("/redactie/nieuw", async (req, res) => {
     return res.redirect(303, `/redactie/artikel/${r.id}`);
   }
   const id = createDraft({ title: title || "Nieuw artikel", category, body: notes });
+  T.zetSchrijver(id, req.editor); // zelf geschreven: "Door" en je naam (als je een profiel hebt)
   res.redirect(303, `/redactie/artikel/${id}`);
 });
 
@@ -597,6 +789,19 @@ app.get("/redactie/voorbeeld/:id", (req, res, next) => {
   res.type("html").send(V.article(a, { preview: a.status !== "published" }));
 });
 
+app.post("/redactie/artikel/:id/correctie", (req, res, next) => {
+  const a = DB.articleById(Number(req.params.id));
+  if (!a) return next();
+  if (req.body.action === "verwijder") {
+    T.verwijderCorrectie(req.body.correctie, a.id);
+    return res.redirect(303, `/redactie/artikel/${a.id}?ok=1#correctie`);
+  }
+  if (a.status !== "published") return res.redirect(303, `/redactie/artikel/${a.id}`);
+  const fout = T.voegCorrectieToe(a.id, { kind: req.body.kind, note: req.body.note, door: req.editor });
+  if (fout) return sendAdmin(req, res.status(400), A.edit(a, { fout }));
+  console.log(`correcties: ${req.editor} zet een ${req.body.kind === "aanvulling" ? "aanvulling" : "correctie"} bij ${a.slug}`);
+  res.redirect(303, `/redactie/artikel/${a.id}?ok=1#correctie`);
+});
 app.post("/redactie/artikel/:id", async (req, res, next) => {
   const a = DB.articleById(Number(req.params.id));
   if (!a) return next();
@@ -607,6 +812,7 @@ app.post("/redactie/artikel/:id", async (req, res, next) => {
     const category = CATEGORIES[b.category] ? b.category : a.category;
     db.prepare("UPDATE articles SET title = ?, dek = ?, body = ?, category = ?, emoji = ?, image_alt = ?, updated_at = ? WHERE id = ?")
       .run(String(b.title).trim(), String(b.dek || "").trim(), String(b.body || "").replace(/\r/g, "").trim(), category, String(b.emoji || "").trim(), String(b.image_alt || "").trim(), now, a.id);
+    if (b.author_id !== undefined) { const auteur = T.auteur(b.author_id); db.prepare("UPDATE articles SET author_id = ? WHERE id = ?").run(auteur ? auteur.id : null, a.id); }
     // Plaatsen
     const names = String(b.places || "").split(",").map((s) => s.trim()).filter(Boolean);
     const ids = new Set();

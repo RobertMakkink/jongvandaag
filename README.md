@@ -322,6 +322,17 @@ docker logs -f jv-archief
 
 Als het klaar is, ruim je de container op met `docker rm jv-archief`.
 
+## Team, passen en accounts
+
+Onder **🙋 Team** in de redactie staan de profielen van de redactie. Iedereen met een profiel kan zijn eigen naam, functie, foto en stukje "over mij" aanpassen. Beheerders zien alle profielen en de aanmeldingen van nieuwe vrijwilligers.
+
+- **Pas, account en profiel horen bij elkaar.** Maak je onder 🪪 Passen een nieuwe pas, dan wordt er standaard meteen een account gemaakt (gebruikersnaam zoals `sanne.jansen`). Het wachtwoord zie je één keer: geef het persoonlijk door. Bestaat er al een account met precies dezelfde naam, dan wordt de pas daaraan gekoppeld. Je kunt ook "Geen account" kiezen of een bestaand account koppelen. Bij oude passen zonder account staat een knop **Account**.
+- **Profiel op /team:** een profiel komt pas online als je "Zichtbaar op /team" aanvinkt. Doe dat alleen als die persoon het goed vindt. De pasfoto kan als profielfoto.
+- **Namen boven artikelen:** schrijft iemand een artikel zelf (Nieuw artikel → zelf schrijven), dan staat er "Door" en de naam. Keurt iemand een AI-artikel goed, dan staat er "Nagelezen door" met naam en foto, en dat artikel komt op het profiel onder "Nagelezen". In de editor kun je de auteur ook zelf kiezen, maar alleen voor iemand die het artikel echt zelf schreef of grotendeels herschreef.
+- **Correcties:** feitelijke fout verbeterd? Zet in de editor bij ✎ Correctie wat er fout was en wat er nu klopt. Dat komt onder het artikel, op `/correcties` en in de zoekmachinegegevens. Taalfouten hoef je niet te melden.
+- **Vrijwilligers:** aanmelden kan op `/vrijwilliger`. Je krijgt een melding (zonder naam). Bij Team → Aanmeldingen klik je op Aannemen; daarna maak je de redactiepas, en daarmee meteen het account. Aanmeldingen worden zes maanden na aannemen of afwijzen vanzelf verwijderd.
+- **Hoe wij werken** (`/hoe-wij-werken`) legt uit waar het nieuws vandaan komt, hoe jullie AI gebruiken en wat jullie doen bij fouten. Lees de tekst een keer door en pas hem aan als iets niet klopt (`src/views/team.js`).
+
 ## Elke dag meer berichten
 
 | Instelling | Standaard | Betekenis |

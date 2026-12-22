@@ -481,3 +481,66 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .pas-persoon { flex-direction: column; align-items: center; text-align: center; }
   .pas-persoon dl { text-align: left; }
 }
+
+/* ---------- Redactie: byline met foto, team, auteurs, correcties, vrijwilliger ---------- */
+.avatar { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; border: 2px solid var(--line); background: var(--bg-2); flex: none; }
+.avatar-leeg { display: grid; place-items: center; font: 800 16px/1 var(--display); color: var(--ink); background: var(--lime); }
+.byline strong a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.byline .gecorrigeerd { color: var(--accent); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.byline .gecorrigeerd:hover { text-decoration: underline; }
+
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; margin: 28px 0 40px; }
+.team-kaart { display: flex; flex-direction: column; background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); overflow: hidden; text-decoration: none; color: var(--ink); box-shadow: var(--shadow-sm); transition: transform .12s, box-shadow .12s; }
+.team-kaart:hover { transform: translate(-2px, -2px); box-shadow: var(--shadow); }
+.team-kaart img, .team-kaart .team-geen-foto { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-bottom: 2px solid var(--line); }
+.team-geen-foto { display: grid; place-items: center; background: var(--lime); color: #141218; font: 800 48px/1 var(--display); }
+.team-naam { font: 800 19px/1.2 var(--display); padding: 12px 14px 2px; }
+.team-rol { font-weight: 700; color: var(--accent); font-size: 14px; padding: 0 14px; }
+.team-plek { color: var(--muted); font-size: 14px; padding: 2px 14px 0; }
+.team-kaart > :last-child { padding-bottom: 14px; }
+.team-oproep { background: var(--lime); color: #141218; border: 2px solid var(--line); border-radius: var(--radius); padding: 24px; box-shadow: var(--shadow); max-width: 720px; }
+.team-oproep h2 { font: 800 26px/1.2 var(--display); margin: 0 0 6px; }
+.team-oproep .btn { margin-top: 6px; }
+
+.auteur-kop { display: grid; grid-template-columns: 220px 1fr; gap: 32px; align-items: start; margin: 12px 0 36px; }
+.auteur-foto { width: 220px; aspect-ratio: 3 / 4; object-fit: cover; border: 2px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.auteur-sub { color: var(--muted); font-weight: 600; margin: -6px 0 14px; }
+.auteur-bio { font-size: 18px; max-width: 62ch; }
+.auteur-feiten { list-style: none; padding: 0; margin: 16px 0 0; display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.auteur-h2 { font: 800 26px/1.2 var(--display); margin: 0 0 12px; }
+@media (max-width: 640px) {
+  .auteur-kop { grid-template-columns: 1fr; gap: 18px; }
+  .auteur-foto { width: 160px; }
+}
+
+.hww-inhoud { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; }
+.hww-inhoud a { padding: 5px 12px; border: 2px solid var(--line); border-radius: 999px; background: var(--card); text-decoration: none; font-weight: 600; font-size: 15px; color: var(--ink); }
+.hww-inhoud a:hover { background: var(--lime); color: #141218; }
+.prose-page h2[id] { scroll-margin-top: 90px; }
+.prose-page li { font-size: 18px; margin: 4px 0; }
+
+.correctie-kader { margin: 32px 0 0; padding: 18px 20px; border: 2px solid var(--line); border-left: 8px solid var(--accent); border-radius: var(--radius-sm); background: var(--card); scroll-margin-top: 90px; }
+.correctie-kader h2 { font: 800 19px/1.2 var(--display); margin: 0 0 8px; }
+.correctie-kader ul { margin: 0 0 8px; padding-left: 18px; }
+.correctie-kader li { font-size: 16px; margin: 4px 0; }
+.correctie-kader p { margin: 0; }
+.correctie-lijst { list-style: none; padding: 0; margin: 24px 0; display: flex; flex-direction: column; gap: 14px; }
+.correctie-lijst li { background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+.correctie-lijst h2 { font: 800 20px/1.25 var(--display); margin: 4px 0 6px; }
+.correctie-lijst h2 a { color: inherit; }
+.correctie-lijst p { margin: 0; }
+.correctie-meta { font-size: 14px; color: var(--muted); }
+.correctie-soort { display: inline-block; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px; border: 2px solid var(--line); margin-right: 6px; color: #141218; }
+.correctie-correctie { background: #FFE1D9; }
+.correctie-aanvulling { background: var(--lime); }
+
+.vw-taken { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 12px 0; }
+.vw-taken > div { background: var(--card); border: 2px solid var(--line); border-radius: var(--radius-sm); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.vw-taken span { color: var(--ink-2); font-size: 15px; }
+.vrijwilliger .form { margin-top: 12px; }
+.vw-leeftijd { max-width: 200px; }
+.vw-keuze { border: 2px solid var(--line); border-radius: var(--radius-sm); padding: 10px 14px 12px; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.vw-keuze legend { font-weight: 600; font-size: 15px; padding: 0 6px; }
+.form label small { font-weight: 400; color: var(--muted); }
+.hww-inhoud a[aria-current="page"] { background: var(--ink); color: var(--bg); }
+.auteur-lijsten { margin: 0 0 14px; }

@@ -94,3 +94,23 @@ export function displayName(username) {
   if (String(username).toLowerCase() === String(config.adminUser).toLowerCase()) return config.editorName || config.adminUser;
   return db.prepare("SELECT name FROM editors WHERE username = ?").get(username)?.name || username;
 }
+
+/** Een vrije gebruikersnaam bij een naam: "Sanne de Vries" → "sanne.devries" (of sanne.devries2, …). */
+export function freeUsername(name) {
+  const woorden = String(name || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  let basis = woorden.length > 1 ? `${woorden[0]}.${woorden.slice(1).join("")}` : woorden[0] || "redacteur";
+  basis = basis.slice(0, 26).replace(/[.]+$/, "");
+  if (basis.length < 3) basis = `${basis}.jv`;
+  for (let i = 1; ; i++) {
+    const u = i === 1 ? basis : `${basis}${i}`;
+    if (u.toLowerCase() !== String(config.adminUser).toLowerCase() && !db.prepare("SELECT 1 FROM editors WHERE username = ?").get(u)) return u;
+  }
+}
+/** Alle accounts waaraan je iets kunt koppelen, met het hoofdaccount uit .env voorop. */
+export function allAccounts() {
+  return [
+    { username: config.adminUser, name: config.editorName || config.adminUser, role: "beheerder", root: true },
+    ...listEditors().filter((u) => u.active).map((u) => ({ username: u.username, name: u.name, role: u.role })),
+  ];
+}
+export const accountExists = (username) => allAccounts().some((u) => u.username.toLowerCase() === String(username || "").toLowerCase());

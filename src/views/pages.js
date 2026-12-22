@@ -8,6 +8,8 @@ import { card, sticker, placeTag, time, aiNote, demoBadge, nlMap, pager, section
 import * as P from "../places.js";
 import * as DB from "../db.js";
 import * as LIVE from "../live.js";
+import * as T from "../team.js";
+import * as VT from "./team.js";
 
 const hhmm = (iso) => new Date(iso).toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" });
 const sameDay = (iso) => new Date(iso).toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" }) === new Date().toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
@@ -191,6 +193,9 @@ export function article(a, { preview = false } = {}) {
   const url = `${config.siteUrl}/nieuws/${a.slug}`;
   const text = plainText(a.body);
   const tags = JSON.parse(a.tags || "[]");
+  const correcties = T.correctiesBij(a.id);
+  const datum = html`<span class="muted">${icon("clock")}${a.archive && a.news_date ? `Archief · nieuws van ${dayOnly(a.news_date)}` : nlDate(a.published_at || a.created_at)} · ${readingTime(text)} min lezen</span>${a.ai_label ? html` <span class="ai-mark" title="Gemaakt met AI, nog niet nagelezen door de redactie" aria-label="Gemaakt met AI">· 🤖 AI</span>` : ""}${correcties.length ? html` <a class="gecorrigeerd" href="#correcties">· ✎ ${correcties.length === 1 && correcties[0].kind === "aanvulling" ? "Aangevuld" : "Gecorrigeerd"}</a>` : ""}`;
+  const kop = VT.byline(a, { emoji: a.emoji || c.emoji, datum });
 
   const body = html`
 <article class="wrap article" style="--c:${c.color}">
@@ -201,9 +206,7 @@ export function article(a, { preview = false } = {}) {
     <h1>${a.title}</h1>
     <p class="article-dek">${a.dek}</p>
     <div class="byline">
-      <span class="byline-avatar" aria-hidden="true">${a.emoji || c.emoji}</span>
-      <div><strong>Redactie ${config.siteName}</strong><br>
-      <span class="muted">${icon("clock")}${a.archive && a.news_date ? `Archief · nieuws van ${dayOnly(a.news_date)}` : nlDate(a.published_at || a.created_at)} · ${readingTime(text)} min lezen</span>${a.ai_label ? html` <span class="ai-mark" title="Gemaakt met AI, nog niet nagelezen door de redactie" aria-label="Gemaakt met AI">· 🤖 AI</span>` : ""}</div>
+      ${kop.html}
       <div class="share" data-share data-title="${a.title}" data-url="${url}">
         <a class="icon-btn" href="https://wa.me/?text=${encodeURIComponent(a.title + " " + url)}" target="_blank" rel="noopener" aria-label="Deel via WhatsApp">${raw('<svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7a11.6 11.6 0 0 1-4.5-4c-.3-.5-1-1.4-1-2.6s.7-1.9.9-2.1c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.4 2.4 1.5.3.2.5.1.7-.1l.9-1.1c.2-.3.4-.2.7-.1l1.9.9c.3.1.5.2.6.3 0 .2 0 .8-.2 1.4z"/></svg>')}</a>
         <button class="icon-btn" type="button" data-copy-link aria-label="Kopieer link">${icon("link")}</button>
@@ -221,6 +224,7 @@ export function article(a, { preview = false } = {}) {
       </section>
       ${a.body ? html`<h2 class="live-bg">Wat we tot nu toe weten</h2>` : ""}`; })() : ""}
       ${raw(linkPlaces(renderMarkdown(a.body), placeList))}
+      ${VT.correctieKader(correcties)}
       ${tags.length ? html`<p class="tags">${tags.map((t) => html`<a class="tag" href="/zoeken?q=${encodeURIComponent(t)}">#${t}</a>`)}</p>` : ""}
       <aside class="tip-box">
         <strong>Weet jij hier meer over?</strong>
@@ -262,7 +266,9 @@ ${related.length ? html`<section class="wrap">${sectionHead(`Meer ${c.long.toLow
         datePublished: published, dateModified: modified,
         image: photo ? [{ "@type": "ImageObject", url: photo, width: 1200, height: 675, ...(a.image_alt ? { caption: a.image_alt } : {}), ...(a.image_credit ? { creditText: a.image_credit } : {}) }] : [`${config.siteUrl}/static/img/og.png`],
         ...(photo ? { thumbnailUrl: config.siteUrl + (small || imgSrc(a)) } : {}),
-        author: [{ "@type": "Organization", name: `Redactie ${config.siteName}`, url: `${config.siteUrl}/over-ons` }],
+        author: kop.schrijver ? [VT.persoonJsonld(kop.schrijver)] : [{ "@type": "Organization", name: `Redactie ${config.siteName}`, url: `${config.siteUrl}/team` }],
+        ...(kop.eindredacteur ? { editor: kop.eindredacteur.slug ? VT.persoonJsonld(kop.eindredacteur) : { "@type": "Person", name: kop.eindredacteur.name } } : {}),
+        ...(correcties.length ? { correction: correcties.map((x) => ({ "@type": "CorrectionComment", text: `${T.SOORTEN[x.kind]}: ${x.note}`, datePublished: x.created_at })) } : {}),
         publisher: { "@id": `${config.siteUrl}/#organisatie` },
         mainEntityOfPage: { "@type": "WebPage", "@id": url }, articleSection: c.long, inLanguage: "nl-NL", isAccessibleForFree: true,
         wordCount: text.split(/\s+/).filter(Boolean).length, ...(tags.length ? { keywords: tags.join(", ") } : {}),
@@ -511,15 +517,17 @@ export function about() {
     <p class="kicker">Over ons</p>
     <h1 class="big-h">Nieuws door en voor jongeren</h1>
     <p class="lead-p">${config.siteName} maakt nieuws voor iedereen tussen ongeveer 15 en 25. Kort, duidelijk en zonder gedoe. En niet alleen het grote nieuws: elke provincie, gemeente en woonplaats in Nederland heeft een eigen pagina.</p>
+    <h2>Wie we zijn</h2>
+    <p>${config.siteName} wordt gemaakt door vrijwilligers. Maak kennis met <a href="/team">onze redactie</a>.</p>
     <h2>Hoe we werken</h2>
-    <p>We volgen openbare informatie van onder meer politie en overheid en maken daar eigen verhalen van, in gewone taal. We gebruiken daarbij slimme hulpmiddelen, waaronder AI, om snel genoeg te zijn voor al die plekken.</p>
+    <p>We volgen openbare informatie van onder meer politie en overheid en maken daar eigen verhalen van, in gewone taal. We gebruiken daarbij slimme hulpmiddelen, waaronder AI, om snel genoeg te zijn voor al die plekken. Hoe dat precies gaat, lees je bij <a href="/hoe-wij-werken">hoe wij werken</a>.</p>
     ${review
       ? html`<p>Elk artikel wordt nagelezen en goedgekeurd door een redacteur voordat het online komt. De redactie is verantwoordelijk voor alles wat op de site staat.</p>`
       : html`<p>Sommige artikelen worden volledig automatisch gemaakt met AI. Die artikelen zijn onderaan herkenbaar aan een melding.</p>`}
     <h2>Fout gezien?</h2>
-    <p>Klopt er iets niet? Laat het ons weten via <a href="/tip">de tippagina</a>${config.contactEmail ? html` of mail naar <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : ""}. We passen het zo snel mogelijk aan.</p>
+    <p>Klopt er iets niet? Laat het ons weten via <a href="/tip">de tippagina</a>${config.contactEmail ? html` of mail naar <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : ""}. We passen het zo snel mogelijk aan. Alle verbeteringen staan op de pagina <a href="/correcties">correcties</a>.</p>
     <h2>Meedoen?</h2>
-    <p>Wil je zelf schrijven, filmen of redigeren voor ${config.siteName}? Stuur ons een bericht via de tippagina en vertel wat je wil doen.</p>
+    <p>Wil je zelf schrijven, filmen of redigeren voor ${config.siteName}? <a href="/vrijwilliger">Meld je aan als vrijwilliger</a>.</p>
   </div>`;
   return layout({ title: "Over ons", canonical: "/over-ons", body });
 }
@@ -577,6 +585,10 @@ export function privacy() {
     <p>We tellen hoeveel mensen de site bezoeken, hoe laat, welke artikelen het meest gelezen worden, via welke site je binnenkwam (bv. Google) en wat voor apparaat je gebruikt (telefoon of computer). Dat doen we zonder cookies en zonder je te volgen: om bezoekers te tellen gebruiken we een code die elke dag verandert, zodat we je niet van dag tot dag kunnen herkennen. In de statistieken staat geen IP-adres.</p>
     <h2>Redactiepassen</h2>
     <p>Medewerkers van ${config.siteName} kunnen een redactiepas krijgen. Daarvoor bewaren we hun naam, functie, pasfoto en hoe lang de pas geldig is, en als de medewerker dat wil een telefoonnummer en e-mailadres (het visitekaartje). Met de code op de pas, de QR-code of de NFC-chip kan iedereen controleren of de pas echt is en die contactgegevens zien; zonder die code zijn de gegevens niet te zien. Trekken we een pas in, dan wissen we de pasfoto en de contactgegevens meteen.</p>
+    <h2>Aanmelden als vrijwilliger</h2>
+    <p>Meld je je aan via <a href="/vrijwilliger">de vrijwilligerspagina</a>, dan bewaren we wat je invult (naam, e-mail, en als je dat invult telefoon, leeftijd, woonplaats, links en je bericht). Alleen de beheerders van de redactie kunnen dat zien. We gebruiken het alleen om je aanmelding te behandelen en contact met je op te nemen. Zes maanden nadat we een besluit hebben genomen, verwijderen we je aanmelding. Wil je dat eerder? Laat het ons weten.</p>
+    <h2>Profielen van de redactie</h2>
+    <p>Medewerkers kunnen een profiel krijgen op <a href="/team">onze redactie</a>, met naam, functie en als ze dat willen een foto, een stukje over zichzelf, hun woonplaats en een e-mailadres. Een profiel komt alleen online als de medewerker dat goed vindt, en gaat weer offline als die dat vraagt of stopt.</p>
     <h2>Beveiliging</h2>
     <p>Om de site te beschermen tegen misbruik (zoals spam, hackpogingen of overbelasting) houdt de server een logboek bij met IP-adres, tijdstip, opgevraagde pagina en browser. Dit logboek wordt na 7 dagen automatisch gewist. Bij misbruik kunnen we een IP-adres of apparaat (tijdelijk) blokkeren. De grondslag hiervoor is ons gerechtvaardigd belang: een veilige, bereikbare site.</p>
   </div>`;

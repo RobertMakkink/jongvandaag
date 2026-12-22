@@ -329,7 +329,7 @@ export function newArticlePage({ msg = "", title = "" } = {}) {
 }
 
 // ---------- Gebruikers ----------
-export function usersPage({ users, me, msg, suggestion }) {
+export function usersPage({ users, me, msg, suggestion, prefill = {} }) {
   const body = html`
   <h1>👥 Redactieleden</h1>
   ${msg ? html`<p class="notice">${msg}</p>` : ""}
@@ -337,8 +337,8 @@ export function usersPage({ users, me, msg, suggestion }) {
     <h2>Nieuw account</h2>
     <form method="post" action="/redactie/gebruikers/nieuw" class="form">
       <div class="form-2">
-        <label>Naam <small>(zichtbaar voor de redactie)</small><input name="name" required maxlength="60" placeholder="bv. Sanne de Vries"></label>
-        <label>Gebruikersnaam <small>(om in te loggen)</small><input name="username" required maxlength="30" pattern="[a-zA-Z0-9._-]{3,30}" placeholder="bv. sanne"></label>
+        <label>Naam <small>(zichtbaar voor de redactie)</small><input name="name" required maxlength="60" placeholder="bv. Sanne de Vries" value="${prefill.name || ""}"></label>
+        <label>Gebruikersnaam <small>(om in te loggen)</small><input name="username" required maxlength="30" pattern="[a-zA-Z0-9._-]{3,30}" placeholder="bv. sanne" value="${prefill.username || ""}"></label>
       </div>
       <div class="form-2">
         <label>Wachtwoord <small>(min. 12 tekens; voorstel staat al ingevuld)</small><input name="password" required minlength="12" value="${suggestion}"></label>

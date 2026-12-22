@@ -19,7 +19,7 @@ const STATUS = {
 
 // ---------- Redactie: beheer ----------
 
-function fotoVeld(label) {
+export function fotoVeld(label) {
   return html`<div class="pas-fotoveld">
     <img class="pas-preview" alt="" hidden width="90" height="120">
     <label>${label} <small>(JPG of PNG; wordt bijgesneden tot pasfoto)</small><input type="file" accept="image/jpeg,image/png,image/webp" data-pasfoto></label>
@@ -38,12 +38,16 @@ function contactVelden(w = {}) {
 }
 const rolKeuze = (id) => html`<datalist id="${id}">${PAS.ROLLEN.map((r) => html`<option value="${r}">`)}</datalist>`;
 
-export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
+export function beheer({ passen, msg = "", fout = "", invoer = {}, accounts = [], profielen = new Map(), nieuwAccount = null }) {
   const vandaag = nlDay();
   const body = html`
   <h1>🪪 Redactiepassen</h1>
   ${msg ? html`<p class="notice notice-ok">${msg}</p>` : ""}
   ${fout ? html`<p class="notice notice-err">${fout}</p>` : ""}
+  ${nieuwAccount ? html`<div class="notice notice-ok pas-account-nieuw" role="status">
+    <p><b>Account gemaakt voor ${nieuwAccount.name}.</b> Geef deze gegevens persoonlijk door (niet via een groepsapp). Het wachtwoord zie je hierna niet meer; vergeten kan altijd, dan zet je bij Gebruikers een nieuw wachtwoord.</p>
+    <p>Inloggen op <b>${PAS.siteHost()}/redactie</b> met<br>gebruikersnaam: <code>${nieuwAccount.username}</code><br>wachtwoord: <code>${nieuwAccount.password}</code></p>
+  </div>` : ""}
   <section class="adm-card">
     <h2>Nieuwe pas</h2>
     <p class="muted small">Op de achterkant komt een QR-code. Wie die scant, ziet op ${PAS.siteHost()}/pas of de pas geldig is, met naam, functie en foto. Trek je de pas in, dan staat daar meteen "ingetrokken".</p>
@@ -58,6 +62,14 @@ export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
         ${fotoVeld("Pasfoto")}
       </div>
       ${contactVelden(invoer)}
+      <label class="pas-account-keuze">Account in de redactie
+        <select name="account">
+          <option value="nieuw"${!invoer.account || invoer.account === "nieuw" ? raw(" selected") : ""}>Nieuw account maken (redacteur)</option>
+          <option value=""${invoer.account === "" ? raw(" selected") : ""}>Geen account</option>
+          <optgroup label="Bestaand account koppelen">${accounts.map((u) => html`<option value="${u.username}"${invoer.account === u.username ? raw(" selected") : ""}>${u.name} (${u.username})</option>`)}</optgroup>
+        </select>
+        <small class="muted">Met een account kan iemand inloggen in de redactie, artikelen schrijven en nakijken. Pas, account en profiel horen dan bij elkaar.</small>
+      </label>
       <button class="btn" type="submit">Pas maken</button>
     </form>
   </section>
@@ -65,7 +77,7 @@ export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
     <h2>Passen</h2>
     ${passen.length ? html`<div class="table-wrap"><table class="adm-table pas-tabel">
       <thead><tr><th></th><th>Naam</th><th>Pasnummer</th><th>Code</th><th>Geldig t/m</th><th>Status</th><th></th></tr></thead>
-      <tbody>${passen.map((p) => rij(p, vandaag))}</tbody></table></div>` : html`<p class="muted">Nog geen passen.</p>`}
+      <tbody>${passen.map((p) => rij(p, vandaag, { accounts, profiel: profielen.get(p.id) }))}</tbody></table></div>` : html`<p class="muted">Nog geen passen.</p>`}
   </section>
   <section class="adm-card">
     <h2>Zo gebruik je de pas</h2>
@@ -82,12 +94,12 @@ export function beheer({ passen, msg = "", fout = "", invoer = {} }) {
   return shell("Redactiepassen", body, "passen");
 }
 
-function rij(p, vandaag) {
+function rij(p, vandaag, { accounts = [], profiel = null } = {}) {
   const st = PAS.statusVan(p, vandaag);
   const s = STATUS[st];
   return html`<tr${st === "geldig" ? "" : raw(' class="blocked"')}>
     <td>${p.has_photo ? html`<img class="pas-thumb" src="/redactie/passen/${p.id}/foto.jpg" alt="" width="36" height="48" loading="lazy">` : html`<span class="pas-thumb pas-thumb-leeg">${initialen(p.name)}</span>`}</td>
-    <td><b>${p.name}</b><br><small class="muted">${p.role}</small></td>
+    <td><b>${p.name}</b><br><small class="muted">${p.role}</small>${profiel?.username ? html`<br><small class="pas-account">👤 ${profiel.username}</small>` : ""}</td>
     <td class="mono">${PAS.pasNummer(p)}</td>
     <td class="mono">${PAS.mooieCode(p.code)}</td>
     <td class="nowrap">${datumKort(p.valid_until)}</td>
@@ -95,6 +107,13 @@ function rij(p, vandaag) {
     <td class="sec-actions">
       ${st !== "ingetrokken" ? html`<a class="btn btn-sm" href="/redactie/passen/${p.id}/kaart" target="_blank">Pas printen</a>` : ""}
       <a class="btn btn-ghost btn-sm" href="/pas/${p.code.toLowerCase()}" target="_blank" rel="noopener">Controlepagina ↗</a>
+      ${st !== "ingetrokken" && !profiel?.username ? html`<details><summary class="btn btn-sm">Account</summary>
+        <div class="pas-account-acties">
+          <form method="post" action="/redactie/passen/${p.id}"><input type="hidden" name="action" value="account-nieuw"><button class="btn btn-sm" type="submit">Nieuw account maken</button></form>
+          <form method="post" action="/redactie/passen/${p.id}" class="inline-form"><input type="hidden" name="action" value="account-koppel">
+            <select name="username" aria-label="Bestaand account" required><option value="">Kies een account…</option>${accounts.map((u) => html`<option value="${u.username}">${u.name} (${u.username})</option>`)}</select>
+            <button class="btn btn-ghost btn-sm" type="submit">Koppel</button></form>
+        </div></details>` : ""}
       ${st !== "ingetrokken" ? html`<details><summary class="btn btn-ghost btn-sm">NFC</summary>
         <div class="pas-nfc">
           <label>Zet dit adres op de NFC-chip<input readonly value="${PAS.controleUrl(p)}" data-kopieer></label>
@@ -441,7 +460,7 @@ function uitleg() {
     <p>Twijfel je, of denk je dat iemand een valse pas gebruikt? Neem contact op met de redactie${config.contactEmail ? html` via <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : ""} of kijk in het <a href="/colofon">colofon</a>.</p>`;
 }
 
-export function controleUitslag(p, { status, code }) {
+export function controleUitslag(p, { status, code, profiel = null }) {
   const nu = new Date().toISOString();
   let kaart;
   if (status === "geldig") {
@@ -461,6 +480,7 @@ export function controleUitslag(p, { status, code }) {
       </div>
     </div>
     ${contactKnoppen(p)}
+    ${profiel?.visible ? html`<p><a class="btn btn-ghost" href="/team/${profiel.slug}">Profiel van ${p.name} op ${config.siteName}</a></p>` : ""}
     <p>Komen de naam en de foto overeen met de pas en met de persoon voor je? Dan werkt deze persoon voor de redactie van ${config.siteName}.</p>`;
   } else if (status === "verlopen") {
     kaart = html`<div class="pas-uitslag pas-warn" role="status">

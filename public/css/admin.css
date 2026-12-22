@@ -251,3 +251,30 @@ body.admin { background: var(--bg); }
 .budget-balk p { margin: 0 0 6px; }
 .budget-meter { height: 12px; border: 2px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--card); }
 .budget-meter span { display: block; height: 100%; background: var(--accent); }
+
+/* Team en aanmeldingen */
+.adm-tabs { display: flex; gap: 8px; margin: 0 0 16px; flex-wrap: wrap; }
+.adm-tabs a { padding: 6px 14px; border: 2px solid var(--line); border-radius: 999px; text-decoration: none; font-weight: 700; background: var(--card); color: var(--ink); }
+.adm-tabs a.on { background: var(--ink); color: var(--bg); }
+.adm-tabs b { background: var(--accent); color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; }
+.team-beheer { display: flex; flex-direction: column; gap: 10px; }
+.team-rij { border: 2px solid var(--soft-line); border-radius: var(--radius-sm); padding: 8px 12px; }
+.team-rij[open] { border-color: var(--line); }
+.team-rij summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+.team-rij summary::-webkit-details-marker { display: none; }
+.team-rij summary > span:nth-child(2) { flex: 1; min-width: 0; }
+.team-rij .avatar { width: 40px; height: 40px; }
+.team-form { margin-top: 12px; }
+.team-form .form-2 > * { min-width: 0; }
+.vw-aanmelding h3 { margin: 2px 0 6px; font-size: 18px; }
+.vw-acties { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.vw-aanmelding > form[data-confirm] { display: inline-block; }
+.vw-vervolg { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.adm-correcties { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.adm-correcties li { border-left: 4px solid var(--accent); padding-left: 8px; }
+.adm-correcties form { margin-top: 4px; }
+.pas-account-keuze select { max-width: 100%; }
+.pas-account { color: var(--ink-2); }
+.pas-account-acties { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
+.pas-account-acties select { max-width: 220px; }
+.pas-account-nieuw code { font-size: 16px; background: rgba(0,0,0,.08); padding: 1px 6px; border-radius: 6px; user-select: all; }

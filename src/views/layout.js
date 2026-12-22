@@ -12,7 +12,9 @@ export function orgJsonld() {
   return {
     "@type": "NewsMediaOrganization", "@id": `${config.siteUrl}/#organisatie`, name: config.siteName, url: `${config.siteUrl}/`,
     logo: { "@type": "ImageObject", url: `${config.siteUrl}/static/img/icon-512.png`, width: 512, height: 512 },
-    description: config.tagline, publishingPrinciples: `${config.siteUrl}/over-ons`, correctionsPolicy: `${config.siteUrl}/over-ons`,
+    description: config.tagline, publishingPrinciples: `${config.siteUrl}/hoe-wij-werken`, correctionsPolicy: `${config.siteUrl}/hoe-wij-werken#fouten`,
+    ethicsPolicy: `${config.siteUrl}/hoe-wij-werken`, verificationFactCheckingPolicy: `${config.siteUrl}/hoe-wij-werken#bronnen`,
+    actionableFeedbackPolicy: `${config.siteUrl}/hoe-wij-werken#klachten`, masthead: `${config.siteUrl}/team`,
     ...(config.contactEmail ? { email: config.contactEmail } : {}),
     ...(config.socialLinks.length ? { sameAs: config.socialLinks } : {}),
   };
@@ -112,6 +114,10 @@ ${body}
       <h2>${config.siteName}</h2>
       <ul class="foot-list">
         <li><a href="/over-ons">Over ons</a></li>
+        <li><a href="/team">Onze redactie</a></li>
+        <li><a href="/hoe-wij-werken">Hoe wij werken</a></li>
+        <li><a href="/correcties">Correcties</a></li>
+        <li><a href="/vrijwilliger">Word vrijwilliger</a></li>
         <li><a href="/archief">Archief 2026</a></li>
         <li><a href="/colofon">Colofon</a></li>
         <li><a href="/tip">Tip de redactie</a></li>

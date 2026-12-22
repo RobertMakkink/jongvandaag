@@ -10,6 +10,7 @@ import { imgSrc } from "./components.js";
 import { ASSET_V } from "./layout.js";
 import { quota } from "../pipeline.js";
 import { similarArticles } from "../dedupe.js";
+import * as T from "../team.js";
 
 // Wie bekijkt de redactie nu? (wordt per verzoek gezet door de server)
 export const viewer = { name: "", role: "" };
@@ -18,7 +19,7 @@ export const viewer = { name: "", role: "" };
 const MENU_NAMEN = {
   snel: "⚡ Snel keuren", lijst: "☰ Lijst keuren", live: "🔴 Liveblog", nieuw: "✍️ Nieuw artikel", radar: "📡 Radar",
   review: "Te keuren", published: "Online", draft: "Concepten", rejected: "Afgewezen", archief: "Archief", tips: "Tips",
-  stats: "📊 Bezoekers", security: "🛡️ Beveiliging", status: "Status", users: "👥 Gebruikers", passen: "🪪 Passen", account: "👤 Account",
+  stats: "📊 Bezoekers", security: "🛡️ Beveiliging", status: "Status", users: "👥 Gebruikers", passen: "🪪 Passen", team: "🙋 Team", account: "👤 Account",
 };
 
 export function shell(title, body, active = "", { refresh = 0 } = {}) {
@@ -26,6 +27,8 @@ export function shell(title, body, active = "", { refresh = 0 } = {}) {
   const tips = db.prepare("SELECT COUNT(*) n FROM tips WHERE handled = 0").get().n;
   let liveOpen = [];
   try { liveOpen = db.prepare("SELECT id, title FROM articles WHERE live = 1 AND status != 'rejected' ORDER BY live_started_at DESC LIMIT 3").all(); } catch { /* nog geen liveblogs */ }
+  let aanmeld = 0;
+  try { aanmeld = viewer.role === "beheerder" ? T.nieuweAanmeldingen() : 0; } catch { /* nog geen tabel */ }
   let radarMissing = 0;
   try { radarMissing = db.prepare("SELECT COUNT(*) n FROM radar_clusters WHERE sites >= 3 AND article_id IS NULL AND dismissed = 0 AND last_seen >= ?").get(new Date(Date.now() - 12 * 3600_000).toISOString()).n; } catch { /* radar nog niet gestart */ }
   return "<!doctype html>" + html`<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -36,7 +39,7 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
 <header class="adm-top">
   <a class="logo" href="/redactie"><span class="logo-jong">jong</span><span class="logo-vandaag">vandaag</span><span class="logo-dot"></span><span class="adm-badge">redactie</span></a>
   <button class="adm-menu-knop" type="button" aria-expanded="false" aria-controls="adm-nav">
-    <span aria-hidden="true">☰</span> ${MENU_NAMEN[active] || "Menu"}${n + tips + radarMissing ? html` <b aria-label="${n + tips + radarMissing} wachten op je">${n + tips + radarMissing}</b>` : ""}
+    <span aria-hidden="true">☰</span> ${MENU_NAMEN[active] || "Menu"}${n + tips + radarMissing + aanmeld ? html` <b aria-label="${n + tips + radarMissing + aanmeld} wachten op je">${n + tips + radarMissing + aanmeld}</b>` : ""}
   </button>
   <nav class="adm-nav" id="adm-nav">
     <a href="/redactie/snel" class="${active === "snel" ? "on" : ""}">⚡ Snel keuren${n ? html` <b>${n}</b>` : ""}</a>
@@ -54,6 +57,7 @@ ${refresh ? raw(`<meta http-equiv="refresh" content="${refresh}">`) : ""}
     <a href="/redactie/beveiliging" class="${active === "security" ? "on" : ""}">🛡️ Beveiliging</a>
     <a href="/redactie/status" class="${active === "status" ? "on" : ""}">Status</a>
     ${viewer.role === "beheerder" ? html`<a href="/redactie/gebruikers" class="${active === "users" ? "on" : ""}">👥 Gebruikers</a><a href="/redactie/passen" class="${active === "passen" ? "on" : ""}">🪪 Passen</a>` : ""}
+    <a href="/redactie/team" class="${active === "team" ? "on" : ""}">🙋 Team${aanmeld ? html` <b>${aanmeld}</b>` : ""}</a>
     <a href="/redactie/account" class="${active === "account" ? "on" : ""}">👤 ${viewer.name || "Account"}</a>
     <a href="/" target="_blank">Site ↗</a>
   </nav>
@@ -201,13 +205,16 @@ export function list(status = "review", page = 1) {
   return shell(titles[status] || "Redactie", body, status, { refresh: status === "review" && page === 1 ? 60 : 0 });
 }
 
-export function edit(a, { saved = false } = {}) {
+export function edit(a, { saved = false, fout = "" } = {}) {
   const src = sourceOf(a);
+  const profielen = T.auteurs();
+  const correcties = T.correctiesBij(a.id);
   const pl = placesOf(a.id).map((r) => byId.get(r.place_id)).filter(Boolean);
   const body = html`
   <p><a href="/redactie">← Terug</a></p>
   <h1>${a.status === "draft" ? "Zelf schrijven" : "Artikel bewerken"}</h1>
   ${saved ? html`<div class="notice notice-ok">Opgeslagen.</div>` : ""}
+  ${fout ? html`<div class="notice notice-err">${fout}</div>` : ""}
   ${a.status === "draft" ? html`<div class="notice">✍️ <b>Concept.</b> Schrijf de kop en de tekst in je eigen woorden en check de feiten zelf (bellen, mailen, of een vrije bron zoals politie.nl of de gemeente). Neem geen zinnen over van andere nieuwssites. Klaar? Klik op <b>Opslaan &amp; online zetten</b>. Foto: vink "Automatisch een andere Nederlandse foto kiezen" aan.</div>` : ""}
   <div class="adm-edit">
     <form method="post" action="/redactie/artikel/${a.id}" class="form">
@@ -218,6 +225,8 @@ export function edit(a, { saved = false } = {}) {
         <label>Rubriek<select name="category">${Object.entries(CATEGORIES).map(([k, c]) => html`<option value="${k}"${k === a.category ? raw(" selected") : ""}>${c.long}</option>`)}</select></label>
         <label>Emoji<input name="emoji" value="${a.emoji}" maxlength="8"></label>
       </div>
+      <label>Auteur <small>(alleen iemand die dit artikel zelf schreef of grotendeels zelf herschreef; anders "Redactie ${config.siteName}")</small>
+        <select name="author_id"><option value="">Redactie ${config.siteName}</option>${profielen.map((p) => html`<option value="${p.id}"${a.author_id === p.id ? raw(" selected") : ""}>${p.name} (${p.role})</option>`)}</select></label>
       <label>Plaatsen <small>(namen of slugs, met komma's, bv. "Almere, Lelystad")</small><input name="places" value="${pl.filter((p) => p.type !== "provincie").map((p) => p.name).join(", ")}"></label>
       <label>Alt-tekst foto<input name="image_alt" value="${a.image_alt || ""}" maxlength="200"></label>
       <label>Andere foto zoeken <small>(zoekterm, bv. "station Lelystad", "politieauto", "Binnenhof"; leeg = huidige houden)</small><input name="image_query" placeholder="bv. stadhuis Almere"></label>
@@ -238,6 +247,16 @@ export function edit(a, { saved = false } = {}) {
       </div>
       <div class="side-box"><h2>Status</h2><p>${a.status}${a.published_at ? ` · online sinds ${nlDate(a.published_at)}` : ""}${a.reviewed_by ? ` · door ${a.reviewed_by}` : ""}</p>
       <p><a href="/redactie/voorbeeld/${a.id}" target="_blank">Voorbeeld op de site ↗</a></p></div>
+      ${a.status === "published" ? html`<div class="side-box" id="correctie"><h2>✎ Correctie</h2>
+        ${correcties.length ? html`<ul class="adm-correcties">${correcties.map((c) => html`<li><b>${T.SOORTEN[c.kind]}</b> <small class="muted">${nlDate(c.created_at)}${c.created_by ? ` · ${c.created_by}` : ""}</small><br>${c.note}
+          <form method="post" action="/redactie/artikel/${a.id}/correctie" data-confirm="Deze ${T.SOORTEN[c.kind].toLowerCase()} weghalen? Doe dat alleen als hij zelf fout was."><input type="hidden" name="action" value="verwijder"><input type="hidden" name="correctie" value="${c.id}"><button class="btn btn-ghost btn-sm" type="submit">Weghalen</button></form></li>`)}</ul>` : ""}
+        <p class="small muted">Feitelijke fout verbeterd? Pas eerst de tekst aan en sla op. Zet hier daarna in één of twee zinnen wat er fout was en wat er nu klopt. Dat komt onder het artikel en op /correcties. Taalfouten hoef je niet te melden.</p>
+        <form method="post" action="/redactie/artikel/${a.id}/correctie" class="form">
+          <input type="hidden" name="action" value="toevoegen">
+          <select name="kind" aria-label="Soort">${Object.entries(T.SOORTEN).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select>
+          <textarea name="note" rows="3" maxlength="1000" required minlength="10" placeholder="bv. In een eerdere versie stond dat het ongeluk op de A6 was. Het was op de A28."></textarea>
+          <button class="btn btn-sm" type="submit">Correctie plaatsen</button>
+        </form></div>` : ""}
       ${src ? html`<div class="side-box"><h2>Bron (intern)</h2><p><a href="${src.url}" target="_blank" rel="noopener noreferrer">${src.title}</a></p><details><summary>Brontekst</summary><pre class="adm-pre">${src.text}</pre></details></div>` : ""}
     </aside>
   </div>`;
